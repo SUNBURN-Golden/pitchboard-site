@@ -21,7 +21,7 @@ PAGES=[]
 FORM_SCRIPT='<script async src="https://subscribe-forms.beehiiv.com/v3/loader.js" data-beehiiv-form="6644fe0d-dba8-4266-a8c5-25a8155c3783"></script>'
 ATTR_SCRIPT='<script type="text/javascript" async src="https://subscribe-forms.beehiiv.com/attribution.js"></script>'
 def subscribe_box(h='Get the weekly Open Calls email',note=True,keep_loader=False):
-    n='<p class="sm muted">Free and weekly. Unsubscribe any time. beehiiv handles email signups; see <a href="/about/#privacy">how we handle your email</a>.</p>' if note else ''
+    n='<p class="sm muted">Free and weekly. Unsubscribe any time. beehiiv handles email signups; see <a class="tap-target" href="/about/#privacy">how we handle your email</a>.</p>' if note else ''
     loader=f'<details class="bhv-embed-details"><summary class="sm muted">Direct beehiiv form</summary><div class="bhv-embed-wrap">{FORM_SCRIPT}</div></details>' if keep_loader else ''
     return f'''<section class="subscribe" aria-label="Subscribe"><h2>{h}</h2>
 <form class="pb-sub-form" action="https://pitchboard.beehiiv.com/create" method="post" data-beehiiv-form-id="6644fe0d-dba8-4266-a8c5-25a8155c3783">
@@ -291,7 +291,7 @@ home=f'''<section class="hero home-hero"><h1>Where to pitch, and what it pays.</
 <p class="lead muted">Pay, pitch status and deadlines for {len(outlets)} outlets that publish criticism — each entry shows when it was last checked.</p>
 <form class="home-search" action="/outlets/" method="get" role="search"><label class="sr" for="home-q">Search outlets</label><input id="home-q" name="q" type="search" placeholder="Search by name, pay, or region"><button type="submit">Search</button></form>
 <nav class="status-chips" aria-label="Browse the directory"><a class="status-chip" href="/outlets/?status=open">Open now</a><a class="status-chip" href="/outlets/?sort=pay">Highest pay</a></nav></section>
-<section><h2>Highest pay</h2><p class="muted sm">Top of each outlet's stated pay range, in US dollars at approximate October 2026 exchange rates. <a href="/outlets/?sort=pay">Sort the whole directory by pay</a>.</p>{paycards}</section>
+<section><h2>Highest pay</h2><p class="muted sm">Top of each outlet's stated pay range, in US dollars at approximate October 2026 exchange rates. <a class="tap-target" href="/outlets/?sort=pay">Sort the whole directory by pay</a>.</p>{paycards}</section>
 <section class="home-lay"><aside class="home-side"><div class="sticky">{subscribe_box('<span class="kicker">Every Thursday</span>Open Calls')}</div></aside>
 <div class="home-main"><h2 id="open-now">Open or pitch-first now</h2><p class="muted">Most recently checked first. Status is what the source noted on each entry said on the check date. <a href="/methodology/">What the statuses mean</a>.</p>{ratetbl}{sponsor_slot()}<p><a href="/outlets/?status=open">See all {cnt('open')} open outlets</a> · <a href="/outlets/">Full directory ({len(outlets)})</a></p></div></section>
 <section><h2>Deadlines soon</h2><div class="due-grid">{duecards}</div><p><a href="/calls/">All calls &amp; deadlines</a></p></section>'''
