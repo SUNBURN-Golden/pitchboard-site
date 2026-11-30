@@ -66,6 +66,8 @@ main.article>dl.facts>dt,main.article>dl.facts>dd{border-top:1px solid var(--bor
 .outlets td.chk .badge{font-size:.62rem;padding:.05rem .3rem}.sponsor,.subscribe{max-width:100%;overflow:visible}
 main.article>h1{font-size:32px;line-height:44px}main.article>h2{font-size:22px;line-height:28px}main.article dl.facts{grid-template-columns:1fr}main.article dl.facts>dd{border-top:0;padding-top:0}}
 .status-chips{display:flex;flex-wrap:wrap;gap:.5rem}.status-chip{display:inline-flex;align-items:center;min-height:44px}
+/* Expand the home text links while keeping their original line spacing. */
+a.tap-target{min-width:44px;min-height:44px;padding-block:10px;margin-block:-10px}
 /* Home: highest-pay card strip */
 .pay-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.7rem;margin-top:.6rem}
 .pay-card{display:flex;flex-direction:column;gap:.1rem;min-width:0;min-height:44px;padding:.8rem .95rem;background:var(--surface);border:1px solid var(--border);border-radius:12px;color:var(--text);text-decoration:none}
