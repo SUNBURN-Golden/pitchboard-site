@@ -10,31 +10,7 @@
       "pay": "$30 per printed page for prose (reviews paid as prose), up to $300, plus a one-year subscription; free to submit reviews/pitches",
       "details": "Deadline Dec 15, 11:59pm ET (reopens Jan 15 - May 31, 2027). No submission fee for book reviews or review pitches ($3 online fee applies only to general non-review submissions). Review essays 1,500-3,000 words; simultaneous submissions ok with notice; conflict-of-interest disclosure required.",
       "link": "https://agnionline.bu.edu/editors-note/submit-reviews-to-agni/",
-      "last_checked": "2026-11-02"
-    },
-    {
-      "id": "still-point-nov-2026",
-      "title": "Still Point: poetry-book reviews (March issue)",
-      "outlet": "Still Point: Poetry & Culture",
-      "type": "Reading window",
-      "opens": "2026-11-01",
-      "deadline": "2026-11-30",
-      "pay": "Unpaid",
-      "details": "Complete, copyedited review of a recent poetry collection, 750-1,500 words, by email.",
-      "link": "https://stillpointpoetry.squarespace.com/approach",
-      "last_checked": "2026-11-02"
-    },
-    {
-      "id": "wire-new-voices-2026",
-      "title": "The Wire: New Voices competition for emerging music critics",
-      "outlet": "The Wire (UK)",
-      "type": "Competition",
-      "opens": null,
-      "deadline": "2026-12-07",
-      "pay": "Winner: £250, publication in the March 2027 issue and a digital subscription; free to enter",
-      "details": "Send a 500-word review (recent album, book, festival, gig, film or exhibition in The Wire's territory) plus a 500-word opinion piece on 'Music criticism is irrelevant in contemporary culture'. For writers with no more than three paid music pieces published. One entry each, attachments only (.doc/.rtf/.pdf), no AI. Closes midnight GMT.",
-      "link": "https://www.thewire.co.uk/in-writing/essays/introducing-the-wire-new-voices",
-      "last_checked": "2026-11-02"
+      "last_checked": "2026-12-08"
     },
     {
       "id": "threepenny-2027",
@@ -62,15 +38,15 @@
     },
     {
       "id": "drafting-past-rolling",
-      "title": "Drafting the Past: history book reviews (pitching Dec 2026 / Jan 2027 titles)",
+      "title": "Drafting the Past: history book reviews (pitching spring 2027 titles)",
       "outlet": "Drafting the Past",
       "type": "Rolling call",
       "opens": null,
       "deadline": null,
       "pay": "$200 per single-book review; more for review essays",
-      "details": "Nonfiction history only. Pitch at least three months before publication; as of its latest note it is taking pitches for books out in December 2026/January 2027 or later. Up to 1,000 words (essays up to 1,500).",
+      "details": "Nonfiction history only. Pitch at least three months before publication; its December 2026 note says it is taking pitches for books out in March/April 2027 or later. Up to 1,000 words (essays up to 1,500).",
       "link": "https://www.draftingthepast.com/pitch-us/",
-      "last_checked": "2026-10-19"
+      "last_checked": "2026-12-08"
     },
     {
       "id": "grain-reviews-rolling",
@@ -85,16 +61,16 @@
       "last_checked": "2026-10-19"
     },
     {
-      "id": "arb-jan-2027",
-      "title": "Ancillary Review of Books: calls for reviews & essays, January 2027 titles",
+      "id": "arb-mar-2027",
+      "title": "Ancillary Review of Books: calls for reviews & essays, March 2027 titles",
       "outlet": "Ancillary Review of Books",
       "type": "Rolling call",
       "opens": null,
       "deadline": null,
       "pay": "$50 for standard reviews (700-1,000 words); $75 for short essays (1,500-2,000 words); $100 for longer essays (2,500-3,000 words)",
-      "details": "Speculative fiction, cultural studies, and translated lit; lists January 2027 titles and invites series, re-reads, and ARB Guides. Year 7 honoraria paid first week of month after publication; no kill fee; CC BY-NC-ND 4.0; no generative AI at any stage. Pitch via form after reading style guide.",
-      "link": "https://ancillaryreviewofbooks.org/2026/10/01/cfr-january-2027/",
-      "last_checked": "2026-10-23"
+      "details": "Speculative fiction, cultural studies, and translated lit; the 2 Dec 2026 call lists March 2027 titles and invites series, re-reads, and ARB Guides. Year 7 honoraria; no kill fee; CC BY-NC-ND 4.0; no generative AI at any stage. Pitch via the form after reading the style guide.",
+      "link": "https://ancillaryreviewofbooks.org/2026/12/02/cfr-march-2027/",
+      "last_checked": "2026-12-08"
     },
     {
       "id": "writersreview-rolling",
@@ -142,19 +118,19 @@
       "pay": "CAD $100 per review",
       "details": "Reviews of Canadian literature (esp. marginalized and debut authors) via Submittable; a fully thought-out pitch is acceptable instead of a draft. Free category has a monthly cap; a $3 fee category stays open. Submissions received by Dec 25 are considered for the February issue; decisions within 4 months. Pays in CAD by e-transfer, PayPal or cheque only.",
       "link": "https://puritan-magazine.submittable.com/submit",
-      "last_checked": "2026-11-02"
+      "last_checked": "2026-12-08"
     },
     {
-      "id": "another-chicago-reviews-dec-2026",
-      "title": "Another Chicago Magazine: book reviews (small & university presses)",
-      "outlet": "Another Chicago Magazine",
-      "type": "Reading window",
+      "id": "wip-book-reviews-2027",
+      "title": "Works in Progress: paid book reviews ($2,000 each)",
+      "outlet": "Works in Progress",
+      "type": "Open call",
       "opens": null,
-      "deadline": "2026-12-01",
-      "pay": null,
-      "details": "Reviews of fiction and creative nonfiction books/collections from small and university presses, forthcoming or released within the calendar year; no children's/YA. Pay not stated on the page. Deadline Dec 1 per the submissions page.",
-      "link": "https://anotherchicagomagazine.net/submissions/",
-      "last_checked": "2026-11-09"
+      "deadline": "2027-01-04",
+      "pay": "$2,000 for any review it publishes",
+      "details": "Essay-length reviews (about 3,000 words, up to 5,000), mainly of nonfiction books: give the book's main argument and best facts, plus your own view. Shorter or more literary reviews are also considered. Submit via the form linked in the 30 Nov 2026 post by Mon 4 Jan 2027. No partly AI-generated submissions.",
+      "link": "https://www.worksinprogress.news/p/submit-a-book-review-to-works-in",
+      "last_checked": "2026-12-08"
     }
   ],
   "watch": [
@@ -180,14 +156,29 @@
     },
     {
       "outlet": "Ancillary Review of Books",
-      "note": "November 2026 titles call superseded by the December 2026 and January 2027 lists.",
+      "note": "Earlier monthly lists (December 2026, January 2027) are superseded by the March 2027 call posted 2 Dec 2026.",
       "link": "https://ancillaryreviewofbooks.org/2026/09/02/calls-for-reviews-essays-december-2026/"
     },
     {
       "outlet": "Brick (Canada)",
       "note": "October 2026 window closed Oct 31; next window Apr 1-30, 2027 (checked 2026-11-02).",
       "link": "https://brickmag.com/submissions/"
+    },
+    {
+      "outlet": "Still Point: Poetry & Culture",
+      "note": "November window closed Nov 30; next window Mar 1-31, 2027 (unpaid; checked 2026-12-08).",
+      "link": "https://stillpointpoetry.squarespace.com/approach"
+    },
+    {
+      "outlet": "Another Chicago Magazine",
+      "note": "Book reviews closed with the Dec 1 deadline (checked 2026-12-08).",
+      "link": "https://anotherchicagomagazine.net/submissions/"
+    },
+    {
+      "outlet": "The Wire (UK)",
+      "note": "New Voices competition closed midnight GMT 7 Dec 2026; winner to appear in the March 2027 issue.",
+      "link": "https://www.thewire.co.uk/in-writing/essays/introducing-the-wire-new-voices"
     }
   ],
-  "updated": "2026-11-30"
+  "updated": "2026-12-08"
 }
