@@ -131,6 +131,18 @@
       "details": "Essay-length reviews (about 3,000 words, up to 5,000), mainly of nonfiction books: give the book's main argument and best facts, plus your own view. Shorter or more literary reviews are also considered. Submit via the form linked in the 30 Nov 2026 post by Mon 4 Jan 2027. No partly AI-generated submissions.",
       "link": "https://www.worksinprogress.news/p/submit-a-book-review-to-works-in",
       "last_checked": "2026-12-08"
+    },
+    {
+      "id": "markaz-tyrant-2027",
+      "title": "The Markaz Review: TYRANT themed issue (essays, fiction, poetry, art)",
+      "outlet": "The Markaz Review",
+      "type": "Themed issue",
+      "opens": "2026-11-27",
+      "deadline": "2027-01-22",
+      "pay": "Honorarium (amount not stated by outlet)",
+      "details": "Second themed issue of 2027 on the figure of the tyrant and the tyrannies they impose; SWANA focus; essays, fiction, poetry, art. Submit via Duosuma. Page also says the general portal is closed Nov 15-Jan 15 (2027 reading period opens Jan 16); dates on the page overlap.",
+      "link": "https://themarkaz.org/submissions",
+      "last_checked": "2026-12-14"
     }
   ],
   "watch": [
@@ -178,7 +190,17 @@
       "outlet": "The Wire (UK)",
       "note": "New Voices competition closed midnight GMT 7 Dec 2026; winner to appear in the March 2027 issue.",
       "link": "https://www.thewire.co.uk/in-writing/essays/introducing-the-wire-new-voices"
+    },
+    {
+      "outlet": "The Markaz Review",
+      "note": "Page states conflicting windows: TYRANT themed call Nov 27-Jan 22 vs general portal closed Nov 15-Jan 15 (checked 2026-12-14).",
+      "link": "https://themarkaz.org/submissions"
+    },
+    {
+      "outlet": "Brooklyn Rail / Overland / Publishers Weekly / WSJ",
+      "note": "Not re-checked 2026-12-14: Rail and Overland returned 403 to a plain fetch; PW and WSJ robots.txt disallow all crawling. Left as last verified.",
+      "link": "https://brooklynrail.org/about/submissions/"
     }
   ],
-  "updated": "2026-12-08"
+  "updated": "2026-12-14"
 }
