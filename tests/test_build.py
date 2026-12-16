@@ -141,8 +141,62 @@ class BuildTest(unittest.TestCase):
                         self.assertEqual(dt.date.fromisoformat(call[field]).isoformat(), source[field])
                 if outlet and 'global' in outlet['region'].lower():
                     self.assertTrue(call['worldwide'])
-                if (source['pay'] or '').lower() not in ('unpaid', 'no pay'):
-                    self.assertEqual(call['pay_usd'], outlet.get('pay_usd_max') if outlet else None)
+                if 'pay_usd' in source:
+                    self.assertEqual(call['pay_usd'], source['pay_usd'])
+
+    def test_call_specific_pay(self):
+        feed = json.loads(self.read('alerts-feed.json'))
+        calls = {call['id']: call for call in feed['calls']}
+        self.assertEqual(calls['ex-puritan-winter-2027']['pay_usd'], 72)
+        self.assertIsNone(calls['markaz-tyrant-2027']['pay_usd'])
+        self.assertEqual(calls['markaz-tyrant-2027']['pay_status'], 'historical')
+
+    def directory_rows(self):
+        rows = re.findall(r'<tr role="row" data-status=.*?</tr>', self.read('outlets/index.html'), re.S)
+        self.assertEqual(len(rows), len(self.outlets))
+        return {PageHTML(row).text[0]: row for row in rows}
+
+    def test_pay_status_and_current_figures(self):
+        feed = json.loads(self.read('alerts-feed.json'))
+        rows = self.directory_rows()
+        for outlet in self.outlets:
+            name = outlet['name']
+            with self.subTest(outlet=name):
+                attrs = PageHTML(rows[name]).attributes('tr')[0]
+                status = attrs['data-paystatus']
+                self.assertIn(status, {'verified', 'reported', 'historical', 'unknown', 'no_pay'})
+                current = status in {'verified', 'reported'}
+                maximum = outlet.get('pay_usd_max') if current else None
+                self.assertEqual(attrs['data-paymax'], '' if maximum is None else str(maximum))
+                self.assertEqual(feed['outlets'][str(outlet['id'])], {'pay_usd_max': maximum})
+                has_pay = current and (maximum is not None or outlet.get('pay_usd_per_word') is not None)
+                self.assertEqual(attrs['data-pay'], '1' if has_pay else '0')
+        for name in ('The Markaz Review', 'The New Republic'):
+            self.assertIn('data-paystatus="historical"', rows[name])
+            self.assertIn('data-paymax=""', rows[name])
+            self.assertIn('Old rate sheet (NBCC 2022)', rows[name])
+        self.assertIn('data-paystatus="reported"', rows['The Wall Street Journal'])
+        self.assertIn('data-paystatus="unknown"', rows['Prospect (UK)'])
+        self.assertIn('data-paystatus="verified"', rows['The Masters Review'])
+
+    def test_unpaid_outlets_excluded_from_open_list(self):
+        rows = self.directory_rows()
+        section = self.read('index.html').split('Open or pitch-first now</h2>', 1)[1].split('</section>', 1)[0]
+        self.assertIn('rate-tr', section)
+        for name in ('Barrelhouse', 'Harvard Review'):
+            self.assertIn('data-paystatus="no_pay"', rows[name])
+            self.assertIn('data-pay="0"', rows[name])
+            self.assertNotIn(name, section)
+
+    def test_piece_rates(self):
+        drift = next(r for r in self.outlets if r['name'] == 'The Drift')
+        self.assertIn({'piece': 'short review', 'usd': 25}, drift['pay_rates'])
+        self.assertIn('$2,000 · essay', self.directory_rows()['The Drift'])
+        home = self.read('index.html')
+        self.assertIn('href="/outlets/the-drift/"><span class="pay-amt">$2,000 · essay</span>', home)
+        self.assertIn('Essay: $2,000 · Short review: $25', self.read(self.outlet_path('The Drift')))
+        page = self.read(self.outlet_path('The Ex-Puritan (formerly The Puritan)'))
+        self.assertIn('Review: CAD 100 (~US$72)', page)
 
     def test_newsletter_has_weekly_archive_and_keeps_beehiiv(self):
         text = self.read('newsletter/index.html')
