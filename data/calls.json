@@ -10,7 +10,9 @@
       "pay": "$30 per printed page for prose (reviews paid as prose), up to $300, plus a one-year subscription; free to submit reviews/pitches",
       "details": "Deadline Dec 15, 11:59pm ET (reopens Jan 15 - May 31, 2027). No submission fee for book reviews or review pitches ($3 online fee applies only to general non-review submissions). Review essays 1,500-3,000 words; simultaneous submissions ok with notice; conflict-of-interest disclosure required.",
       "link": "https://agnionline.bu.edu/editors-note/submit-reviews-to-agni/",
-      "last_checked": "2026-12-08"
+      "last_checked": "2026-12-08",
+      "pay_usd": 300,
+      "pay_piece": "review"
     },
     {
       "id": "threepenny-2027",
@@ -22,7 +24,9 @@
       "pay": "$400 per article; $200 per Table Talk piece",
       "details": "Critical articles about 1,200-2,500 words on books, films, theater, art: each review should read as an essay broader than its occasion. Online or mailed submissions only, never email. Closed Apr 15-Dec 31.",
       "link": "https://www.threepennyreview.com/submissions/",
-      "last_checked": "2026-10-19"
+      "last_checked": "2026-10-19",
+      "pay_usd": 400,
+      "pay_piece": "article"
     },
     {
       "id": "common-reviews-rolling",
@@ -34,7 +38,9 @@
       "pay": "$250 (~800 words) or $450 (~1,500 words)",
       "details": "Reviews of place-centred books from small independent presses released within the last three months; no self-published books. Pitch a review or propose a book via the form on the page.",
       "link": "https://www.thecommononline.org/book-reviews/",
-      "last_checked": "2026-11-02"
+      "last_checked": "2026-11-02",
+      "pay_usd": 450,
+      "pay_piece": "review"
     },
     {
       "id": "drafting-past-rolling",
@@ -46,7 +52,9 @@
       "pay": "$200 per single-book review; more for review essays",
       "details": "Nonfiction history only. Pitch at least three months before publication; its December 2026 note says it is taking pitches for books out in March/April 2027 or later. Up to 1,000 words (essays up to 1,500).",
       "link": "https://www.draftingthepast.com/pitch-us/",
-      "last_checked": "2026-12-08"
+      "last_checked": "2026-12-08",
+      "pay_usd": 200,
+      "pay_piece": "review"
     },
     {
       "id": "grain-reviews-rolling",
@@ -58,7 +66,9 @@
       "pay": "CAD $50 per printed page (max $250)",
       "details": "450-word book reviews (also 900-word interviews and craft essays). Email pitch, 250-word outline max; rolling.",
       "link": "https://grainmagazine.ca/submit",
-      "last_checked": "2026-10-19"
+      "last_checked": "2026-10-19",
+      "pay_usd": 180,
+      "pay_piece": "review"
     },
     {
       "id": "arb-mar-2027",
@@ -70,7 +80,9 @@
       "pay": "$50 for standard reviews (700-1,000 words); $75 for short essays (1,500-2,000 words); $100 for longer essays (2,500-3,000 words)",
       "details": "Speculative fiction, cultural studies, and translated lit; the 2 Dec 2026 call lists March 2027 titles and invites series, re-reads, and ARB Guides. Year 7 honoraria; no kill fee; CC BY-NC-ND 4.0; no generative AI at any stage. Pitch via the form after reading the style guide.",
       "link": "https://ancillaryreviewofbooks.org/2026/12/02/cfr-march-2027/",
-      "last_checked": "2026-12-08"
+      "last_checked": "2026-12-08",
+      "pay_usd": 100,
+      "pay_piece": "essay"
     },
     {
       "id": "writersreview-rolling",
@@ -82,7 +94,9 @@
       "pay": "$125-$250 per review (1,500+ words)",
       "details": "Rolling reviewer application on /write-for-us/. Minimum 1,500 words of original critical analysis across 12 genres (Literary Fiction, Sci-Fi, Biography, History, Poetry, Philosophy & more). Prioritizes reviewers with a published book or editing/acquisitions experience; editors assign books in your specialty. $0 fee.",
       "link": "https://writersreview.com/write-for-us/",
-      "last_checked": "2026-10-23"
+      "last_checked": "2026-10-23",
+      "pay_usd": 250,
+      "pay_piece": "review"
     },
     {
       "id": "strange-horizons-criticism-2027",
@@ -94,7 +108,9 @@
       "pay": "Standing rates: $150 original essay; $60 review (1,000+ words); $20 per roundtable contributor",
       "details": "Annual SF/fantasy criticism special publishing at the end of January 2027. Call (posted on its Bluesky 16 Oct 2026) invites essays, long reviews, roundtables or any \"critical thing\" - email reviews@strangehorizons.com. No firm deadline stated; pitch soon given the late-January publication.",
       "link": "https://bsky.app/profile/strangehorizons.bsky.social/post/3mxz6ejaid22j",
-      "last_checked": "2026-10-26"
+      "last_checked": "2026-10-26",
+      "pay_usd": 150,
+      "pay_piece": "essay"
     },
     {
       "id": "mqr-online-rolling",
@@ -106,7 +122,9 @@
       "pay": "$50 per MQR Online contribution",
       "details": "Brief pitch or submission via the free MQR Online Submittable form; the Online Editor invites selected pitches to submit a full piece of up to 3,000 words.",
       "link": "https://mqr.submittable.com/submit",
-      "last_checked": "2026-11-02"
+      "last_checked": "2026-11-02",
+      "pay_usd": 50,
+      "pay_piece": "contribution"
     },
     {
       "id": "ex-puritan-winter-2027",
@@ -118,7 +136,9 @@
       "pay": "CAD $100 per review",
       "details": "Reviews of Canadian literature (esp. marginalized and debut authors) via Submittable; a fully thought-out pitch is acceptable instead of a draft. Free category has a monthly cap; a $3 fee category stays open. Submissions received by Dec 25 are considered for the February issue; decisions within 4 months. Pays in CAD by e-transfer, PayPal or cheque only.",
       "link": "https://puritan-magazine.submittable.com/submit",
-      "last_checked": "2026-12-08"
+      "last_checked": "2026-12-08",
+      "pay_usd": 72,
+      "pay_piece": "review"
     },
     {
       "id": "wip-book-reviews-2027",
@@ -130,7 +150,9 @@
       "pay": "$2,000 for any review it publishes",
       "details": "Essay-length reviews (about 3,000 words, up to 5,000), mainly of nonfiction books: give the book's main argument and best facts, plus your own view. Shorter or more literary reviews are also considered. Submit via the form linked in the 30 Nov 2026 post by Mon 4 Jan 2027. No partly AI-generated submissions.",
       "link": "https://www.worksinprogress.news/p/submit-a-book-review-to-works-in",
-      "last_checked": "2026-12-08"
+      "last_checked": "2026-12-08",
+      "pay_usd": 2000,
+      "pay_piece": "review"
     },
     {
       "id": "markaz-tyrant-2027",
@@ -142,7 +164,9 @@
       "pay": "Honorarium (amount not stated by outlet)",
       "details": "Second themed issue of 2027 on the figure of the tyrant and the tyrannies they impose; SWANA focus; essays, fiction, poetry, art. Submit via Duosuma. Page also says the general portal is closed Nov 15-Jan 15 (2027 reading period opens Jan 16); dates on the page overlap.",
       "link": "https://themarkaz.org/submissions",
-      "last_checked": "2026-12-14"
+      "last_checked": "2026-12-14",
+      "pay_usd": null,
+      "pay_piece": "honorarium (amount not stated)"
     }
   ],
   "watch": [

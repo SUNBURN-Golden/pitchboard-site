@@ -5,6 +5,7 @@ Reads data/outlets.json + data/calls.json (+ optional data/sponsors.json), write
 """
 import json, re, shutil, sys, html, datetime as dt
 from pathlib import Path
+from sitecheck import check_site
 ROOT=Path(__file__).parent
 args=sys.argv[1:]
 def opt(n,default=None):
@@ -64,13 +65,80 @@ def checked(r):
 def short(s,n=70):
     if not s: return '<span class="muted">not recorded</span>'
     return esc(s if len(s)<=n else s[:n].rsplit(' ',1)[0]+'…')
-def pay_src_label(r):
-    ps=r.get('pays_source')
-    if r.get('pays') in (None,''): return 'Not recorded'
-    if ps=='outlet': return "From the outlet's own page"
-    if ps and ps.startswith('nbcc'): return f"From the NBCC sheet{(' (row last updated '+r['nbcc_last_updated']+')') if r.get('nbcc_last_updated') else ''}; may be out of date"
-    if ps: return f"From: {esc(ps)}"
-    return "See notes"
+CURRENT_PAY={'verified','reported'}
+
+def unpaid(text):
+    return bool(re.search(r'\b(?:no pay(?:ment)?|no monetary compensation|(?:does|do) not pay|not paid|unpaid)\b', text or '', re.I))
+
+def nbcc_date(r):
+    for text in (r.get('nbcc_last_updated'),r.get('pays')):
+        match=re.search(r'\b\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})\b',text or '')
+        if match:
+            value=match.group()
+            try:
+                return dt.datetime.strptime(value,'%m/%d/%Y' if len(value.split('/')[-1])==4 else '%m/%d/%y').date()
+            except ValueError:
+                continue
+    return None
+
+def pay_status(r):
+    if r.get('pay_status'): return r['pay_status']
+    text=(r.get('pays') or '').strip().lower()
+    if unpaid(text): return 'no_pay'
+    if not text or text=='unpublished' or r.get('verification')=='third_party_only': return 'unknown'
+    source=r.get('pays_source') or ''
+    figure=r.get('pay_usd_max') is not None or r.get('pay_usd_per_word') is not None
+    if not figure and not re.search(r'[$£€]\s*\d',text): return 'unknown'
+    if source.startswith('nbcc'):
+        date=nbcc_date(r)
+        if not date or (date.year+2,date.month,date.day)<(TODAY.year,TODAY.month,TODAY.day):
+            return 'historical'
+        return 'reported'
+    if source=='outlet' and not text.startswith(('unpublished','not publicly listed')):
+        return 'verified'
+    return 'unknown'
+
+def current_pay_usd(r):
+    return r.get('pay_usd_max') if pay_status(r) in CURRENT_PAY else None
+
+def pay_src_label(r,compact=False):
+    status=pay_status(r)
+    if status=='no_pay': return 'Does not pay'
+    if status=='unknown': return 'Amount not stated' if r.get('pays') or not compact else ''
+    date=nbcc_date(r)
+    if status=='historical':
+        if compact: return f'Old rate sheet (NBCC {date.year})' if date else 'Old rate sheet'
+        return f'Historical NBCC rate sheet from {fmt(date.isoformat())}, older than two years' if date else 'Historical NBCC rate sheet, date unknown'
+    if compact: return ''
+    if status=='reported':
+        when=f' from {fmt(date.isoformat())}' if date else ''
+        return f'NBCC rate-sheet figure{when}, possibly out of date'
+    return "Current figure from the outlet's own page"
+
+def top_figure(r,amount):
+    label=f'${amount:,}'
+    pieces=[rate['piece'] for rate in r.get('pay_rates',[]) if rate['usd']==amount]
+    return label+(' · '+esc(' / '.join(pieces)) if pieces else '')
+
+def piece_rates(r):
+    labels=[]
+    for rate in r.get('pay_rates',[]):
+        piece=rate['piece']
+        amount=f"${rate['usd']:,.2f}" if rate['usd']%1 else f"${rate['usd']:,}"
+        if rate.get('currency') and rate['currency']!='USD':
+            amount=f"{rate['currency']} {rate['amount']:,} (~US{amount})"
+        labels.append(f'{piece[0].upper()+piece[1:]}: {amount}')
+    return f'<div class="sm muted">{esc(" · ".join(labels))}</div>' if labels else ''
+
+def call_pay_usd(call,outlet):
+    if 'pay_usd' in call: return call['pay_usd']
+    if unpaid(call.get('pay')): return 0
+    if pay_status(outlet) not in CURRENT_PAY: return None
+    if outlet.get('pay_rates'):
+        piece=(call.get('pay_piece') or '').strip().casefold()
+        return next((rate['usd'] for rate in outlet['pay_rates'] if rate['piece'].casefold()==piece),None)
+    return current_pay_usd(outlet)
+
 VER={'outlet_page_fetched':'Outlet page read directly','outlet_page_search_excerpt':"Outlet page text seen via a search excerpt (site may block non-browser reads)",'third_party_only':'Only third-party sources found; treat as unconfirmed','nbcc_only':'NBCC sheet only; not checked on the outlet page'}
 PRIMARY_NAV=[('/outlets/','Directory'),('/calls/','Calls'),('/alerts/','Alerts')]
 MORE_NAV=[('/newsletter/','Newsletter'),('/advertise/','Advertise'),('/methodology/','Methodology'),('/about/','About'),('/signup/','Sign up')]
@@ -123,16 +191,24 @@ def sponsor_slot():
     s=sponsors.get('digest_slot')
     if s: return f'<aside class="sponsor"><span class="label">Sponsored</span><p><strong>{esc(s["sponsor"])}</strong>: {esc(s["text"])}</p></aside>'
     return '<aside class="sponsor open-slot"><span class="label">Sponsored</span><p>This sponsor slot is available (writing programs, presses, tools). It always carries this label and never changes any outlet\'s data or order. <a href="/advertise/">Details</a></p></aside>'
-def paymax(r):
-    v=r.get('pay_usd_max')  # USD, set in data/outlets.json (see data/FX_NOTE.md); None = not stated
-    return '' if v is None else str(int(v))
+def directory_pay(r):
+    labels=[]
+    if r.get('pay_rates') and r.get('pay_usd_max') is not None:
+        labels.append(top_figure(r,r['pay_usd_max']))
+    status=pay_src_label(r,compact=True)
+    if status: labels.append(status)
+    return short(r.get('pays'))+''.join(f'<div class="muted sm">{label}</div>' for label in labels)
+
 def row(r):
+    status=pay_status(r)
+    maximum=current_pay_usd(r)
+    has_pay=status in CURRENT_PAY and (maximum is not None or r.get('pay_usd_per_word') is not None)
     f=r['name'] in featured
     hay=' '.join(str(r.get(k) or '') for k in ('name','pays','word_count','notes','region','status')).lower()
     star=' <span class="label sm">Featured · Sponsored</span>' if f else ''
-    return (f'<tr role="row" data-status="{esc(r["status"])}" data-region="{esc(r["region"])}" data-pay="{"1" if r.get("pays") and r["pays"]!="unpublished" else "0"}" data-paymax="{paymax(r)}" data-checked="{esc(r["last_checked"])}" data-featured="{"1" if f else "0"}" data-text="{esc(hay)}">'
+    return (f'<tr role="row" data-status="{esc(r["status"])}" data-region="{esc(r["region"])}" data-pay="{int(has_pay)}" data-paystatus="{status}" data-paymax="{maximum if maximum is not None else ""}" data-checked="{esc(r["last_checked"])}" data-featured="{"1" if f else "0"}" data-text="{esc(hay)}">'
      f'<td role="cell" data-label="Outlet" class="n"><a href="/outlets/{r["slug"]}/">{esc(r["name"])}</a>{star}<div class="muted sm">{esc(r["region"])}</div></td>'
-     f'<td role="cell" data-label="Status">{badge(r)}</td><td role="cell" data-label="Pay (as published)">{short(r.get("pays"))}</td><td role="cell" data-label="Word count">{short(r.get("word_count"),40)}</td><td role="cell" data-label="Last checked" class="chk">{checked(r)}</td></tr>')
+     f'<td role="cell" data-label="Status">{badge(r)}</td><td role="cell" data-label="Pay (as published)">{directory_pay(r)}</td><td role="cell" data-label="Word count">{short(r.get("word_count"),40)}</td><td role="cell" data-label="Last checked" class="chk">{checked(r)}</td></tr>')
 HEAD='<thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Outlet</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Pay (as published)</th><th role="columnheader" scope="col">Word count</th><th role="columnheader" scope="col">Last checked</th></tr></thead>'
 def table(rs,id_=''):
     rs=sorted(rs,key=lambda r:(r['name'] not in featured,r['name'].lower()))
@@ -216,19 +292,18 @@ def alert_feed():
         region=outlet.get('region') or call['outlet']
         regions=[key for key, (_, pattern) in ALERT_REGIONS.items() if pattern and re.search(rf'\b(?:{pattern})\b', region, re.I)]
         pay=call.get('pay')
-        pay_usd=0 if re.fullmatch(r'unpaid|no pay', (pay or '').strip(), re.I) else outlet.get('pay_usd_max')
         opens=iso_date(call.get('opens'))
         deadline=call_deadline(call)
         calls.append({
             'id':call['id'], 'title':call['title'], 'outlet_id':outlet.get('id'), 'outlet':call['outlet'],
             'url':call['link'], 'outlet_url':f"/outlets/{outlet['slug']}/" if outlet else f"/calls/#{call['id']}",
             'kind':call['type'], 'genres':genres or ['culture'], 'regions':regions or ['other'],
-            'worldwide':'worldwide' in regions, 'pay_usd':pay_usd, 'pay':pay or outlet.get('pays'),
+            'worldwide':'worldwide' in regions, 'pay_usd':call_pay_usd(call,outlet), 'pay_status':pay_status(outlet), 'pay':pay or outlet.get('pays'),
             'opens':opens.isoformat() if opens else None, 'deadline':deadline.isoformat() if deadline else None,
         })
     return {
         'calls':calls, 'genres':list(ALERT_GENRES), 'kinds':CALL_KINDS, 'regions':list(ALERT_REGIONS),
-        'outlets':{r['id']:{'pay_usd_max':r.get('pay_usd_max')} for r in outlets},
+        'outlets':{r['id']:{'pay_usd_max':current_pay_usd(r)} for r in outlets},
     }
 
 def choices(options):
@@ -258,8 +333,8 @@ def pay_report_box(outlet):
 <p><button type="submit" disabled>Submit pay report</button></p><p class="sm" role="status"></p>
 </form></details><noscript><p>Pay reports require JavaScript.</p></noscript></section>'''
 # ---------- Home ----------
-openr=sorted([r for r in outlets if r['status'] in('open','pitch-first')],key=lambda r:(r['name'] not in featured,-d_(r['last_checked']).toordinal(),r['name'].lower()))
-paytop=sorted((r for r in outlets if r.get('pay_usd_max') is not None),key=lambda r:(-r['pay_usd_max'],r['name'].lower()))[:4]
+openr=sorted([r for r in outlets if r['status'] in('open','pitch-first') and pay_status(r)!='no_pay'],key=lambda r:(r['name'] not in featured,-d_(r['last_checked']).toordinal(),r['name'].lower()))
+paytop=sorted((r for r in outlets if current_pay_usd(r) is not None),key=lambda r:(-current_pay_usd(r),r['name'].lower()))[:4]
 due=[]
 for c in cd['calls']:
     try:
@@ -271,8 +346,9 @@ for c in cd['calls']:
     if ddl and ddl>=TODAY: due.append(c)
 due=sorted(due,key=lambda c:(c['deadline'],str(c.get('id') or '')))[:4]
 def toprate(r):
-    v=r.get('pay_usd_max')
-    return f'<b>${int(v):,}</b>' if v is not None else f'<span class="rt-text">{short(r.get("pays"),80)}</span>'
+    v=current_pay_usd(r)
+    if pay_status(r) in ('historical','unknown'): return f'<span class="rt-text">{pay_src_label(r,compact=True) or "Not recorded"}</span>'
+    return f'<b>{top_figure(r,v)}</b>' if v is not None else f'<span class="rt-text">{short(r.get("pays"),80)}</span>'
 def rate_row(r):
     return (f'<a class="rate-tr" href="{esc("/outlets/"+r["slug"]+"/")}">'
      f'<span class="rt-outlet"><b>{esc(r["name"])}</b><span class="muted sm">{short(r.get("word_count"),40)} · checked {fmt(r["last_checked"])}</span></span>'
@@ -280,7 +356,7 @@ def rate_row(r):
 ratetbl=('<div class="rate-tbl"><div class="rate-tr rate-th"><span>Outlet · length · checked</span><span>Top rate</span><span>Status</span><span></span></div>'
  +''.join(rate_row(r) for r in openr[:8])+'</div>')
 paycards='<div class="pay-strip">'+''.join(
- f'<a class="pay-card" href="{esc("/outlets/"+r["slug"]+"/")}"><span class="pay-amt">${int(r["pay_usd_max"]):,}</span><b>{esc(r["name"])}</b><span class="muted sm">Checked {fmt(r["last_checked"])}</span></a>'
+ f'<a class="pay-card" href="{esc("/outlets/"+r["slug"]+"/")}"><span class="pay-amt">{top_figure(r,current_pay_usd(r))}</span><b>{esc(r["name"])}</b><span class="muted sm">Checked {fmt(r["last_checked"])}</span></a>'
  for r in paytop)+'</div>'
 duecards=''.join(f'''<article class="call due-card" data-call><h3>{esc(c["title"])}</h3>
 <p><strong>{esc(c["outlet"])}</strong> · {esc(c["type"])} · {call_badge(c)}</p>
@@ -304,8 +380,8 @@ dirbody=f'''<h1>Directory</h1><p class="muted">{len(outlets)} outlets. Type to s
 <label>Status <select id="f-status" name="status"><option value="">Any</option><option value="open">Open</option><option value="pitch-first">Pitch first</option><option value="closed">Closed</option><option value="periodic-calls">Calls only</option><option value="no-public-guidelines">No public guidelines</option></select></label>
 <label>Region <select id="f-region" name="region"><option value="">Any</option>{"".join(f'<option>{esc(g)}</option>' for g in regions)}</select></label>
 <label>Sort <select id="f-sort" name="sort"><option value="">Default (A-Z)</option><option value="pay">Highest pay</option><option value="checked">Recently checked</option></select></label>
-<label class="chk2"><input id="f-pay" name="pay" value="1" type="checkbox"> Pay figure recorded</label><span id="f-count" class="muted" aria-live="polite"></span></form>
-<p class="muted">Pay is shown as each outlet publishes it. To sort by pay, we convert the top of each stated range to US dollars at approximate October 2026 rates. Outlets without a converted amount sort last.</p>
+<label class="chk2"><input id="f-pay" name="pay" value="1" type="checkbox"> Current pay figure</label><span id="f-count" class="muted" aria-live="polite"></span></form>
+<p class="muted">Pay sorting uses only current figures from outlet pages or recent rate sheets. We convert the top of each per-piece range to US dollars at approximate October 2026 rates. Outlets without a converted amount sort last.</p>
 {table(outlets,'dir-table')}<noscript><p>Filtering needs JavaScript; the full table above works without it.</p></noscript>'''
 page('/outlets/','Directory',dirbody,desc="Search and filter outlets that pay for book reviews and cultural criticism, by status, pay and word count.")
 # ---------- Outlet pages ----------
@@ -324,13 +400,13 @@ for r in outlets:
 <p class="checkline">{checked(r)} · {esc(VER.get(r["verification"],r["verification"]))}</p>
 {cta_row}
 <dl class="facts"><dt>Status</dt><dd>{esc(STATUS.get(r["status"],("","",""))[2])}</dd>
-<dt>Pay (as published)</dt><dd>{esc(r.get("pays")) if r.get("pays") else '<span class="muted">not recorded</span>'}<div class="sm muted">{pay_src_label(r)}</div></dd>
+<dt>Pay (as published)</dt><dd>{esc(r.get("pays")) if r.get("pays") else '<span class="muted">not recorded</span>'}<div class="sm muted">{pay_src_label(r)}</div>{piece_rates(r)}</dd>
 <dt>Word count</dt><dd>{esc(r.get("word_count")) if r.get("word_count") else '<span class="muted">not recorded</span>'}</dd>
 <dt>Region</dt><dd>{esc(r["region"])}</dd>
 {f'<dt>Links</dt><dd>{" · ".join(links)}</dd>' if links else ''}</dl>
 {pay_report_box(r)}
 {outlet_calls(r['name'])}
-<h2>Pitch notes</h2><p>{esc(r.get("notes") or "No notes yet.")}</p>
+<h2>Pitch notes</h2><p data-policy-source>{esc(r.get("notes") or "No notes yet.")}</p>
 <p class="note">Spot something out of date? <a href="/about/#corrections">Tell us</a>. Always confirm on the outlet's own page before pitching; pages change without notice.</p>
 <a class="next-outlet" href="/outlets/{nxt['slug']}/">Next outlet: {esc(nxt['name'])} →</a>'''
     page(f'/outlets/{r["slug"]}/',r['name'],body,desc=f'{r["name"]}: pitch status, pay and word count, last checked {fmt(r["last_checked"])}.',active='/outlets/',layout='article')
@@ -379,9 +455,9 @@ cbody+=f'''<section class="calls-ics-bar" aria-label="Download all stated deadli
 <p class="sm muted" id="calls-ics-note">{len(dated_calls)} stated deadlines · Works with Apple Calendar, Google Calendar, and Outlook</p></section>'''
 for c in cl:
     cbody+=f'''<article class="call" id="{esc(c["id"])}" data-call><h3>{esc(c["title"])}</h3><p><strong>{esc(c["outlet"])}</strong> · {esc(c["type"])} · {call_badge(c)}</p>
-<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p>{esc(c["details"])}</p>
+<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p data-policy-source>{esc(c["details"])}</p>
 <p class="sm"><a href="{esc(c["link"])}" rel="noopener">Outlet page</a> · {checked(c)}</p></article>'''
-cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: {esc(w["note"])} <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
+cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: <span data-policy-source>{esc(w["note"])}</span> <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
 page('/calls/','Calls & deadlines',cbody,desc="Calendar of themed calls for pitches in criticism and book reviews, with deadlines and sources.")
 # ---------- Newsletter ----------
 nbody=f'''<h1>The Open Calls newsletter</h1><p class="lead">A weekly email: what opened, what's closing, and one short critical note on an outlet.</p>
@@ -410,6 +486,7 @@ mbody=f'''<h1>Methodology</h1>
 <h2>Statuses</h2><dl class="facts">{"".join(f'<dt>{badge({"status":k})}</dt><dd>{esc(v[2])}</dd>' for k,v in STATUS.items())}</dl>
 <h2>Last-checked dates and staleness</h2><p>Every outlet shows the date we last read its page. Entries older than {STALE_DAYS} days get a <span class="badge s-stale">Stale: re-check</span> badge. We re-check entries on a rotating schedule, oldest first, and show the last-checked date on every row.</p>
 <h2>Where the facts come from</h2><ul><li><strong>Outlet page read directly:</strong> we fetched the outlet's own guidelines page.</li><li><strong>Outlet page via search excerpt:</strong> some sites block non-browser access; we saw the outlet's own page text in a search excerpt. Confirm by hand.</li><li><strong>NBCC sheet:</strong> the National Book Critics Circle's public publications spreadsheet is used as a lead list. Pay or word counts taken from it are labeled and carry that sheet row's own last-updated date; many are 2022-vintage.</li><li><strong>Third-party only:</strong> flagged as unconfirmed.</li></ul>
+<p>Current pay figures come from outlet pages (verified) or NBCC rate sheets updated within the last two years (reported). Older or undated sheet figures are historical, and we distinguish outlets that do not pay from those whose rates are unknown.</p>
 <h2 id="critic-pay">Critic-reported pay</h2><p>Report what you were paid without signing in. We use a salted code made from your IP address to limit repeat submissions and check that reports come from different connections. We store that code and the report details.</p>
 <p>Reports can appear once we have at least two eligible reports from different connections for the same outlet and pay unit, covering this year and the previous two calendar years. We hold unusually high or low amounts for review by comparing them with the outlet’s recorded per-piece rate and with similar reports. A report approved by a reviewer can appear on its own, including older reports. Rejected reports stay out of the figures.</p>
 <p>We show the number of reports, median, range, and latest year in US dollars, with per-piece and per-word rates shown separately. We use approximate exchange rates. Reports in other currencies are kept for review. The directory’s pay field and sorting use the published rates.</p>
@@ -462,4 +539,8 @@ for icon in ('favicon.svg','apple-touch-icon.png'):
 shutil.copy(ROOT/'data/outlets.json',OUT/'outlets.json')
 (OUT/'alerts-feed.json').write_text(json.dumps(alert_feed(),ensure_ascii=False)+'\n',encoding='utf-8')
 shutil.copy(ROOT/'worker/_worker.js',OUT/'_worker.js')
+errors = list(check_site(OUT, outlets, cd))
+if errors:
+    print(*errors, sep='\n', file=sys.stderr)
+    sys.exit(1)
 print(f"built {len(PAGES)-len(outlets)} site pages and {len(outlets)} outlet pages -> {OUT} (today={TODAY})")
