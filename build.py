@@ -5,6 +5,7 @@ Reads data/outlets.json + data/calls.json (+ optional data/sponsors.json), write
 """
 import json, re, shutil, sys, html, datetime as dt
 from pathlib import Path
+from sitecheck import check_site
 ROOT=Path(__file__).parent
 args=sys.argv[1:]
 def opt(n,default=None):
@@ -405,7 +406,7 @@ for r in outlets:
 {f'<dt>Links</dt><dd>{" · ".join(links)}</dd>' if links else ''}</dl>
 {pay_report_box(r)}
 {outlet_calls(r['name'])}
-<h2>Pitch notes</h2><p>{esc(r.get("notes") or "No notes yet.")}</p>
+<h2>Pitch notes</h2><p data-policy-source>{esc(r.get("notes") or "No notes yet.")}</p>
 <p class="note">Spot something out of date? <a href="/about/#corrections">Tell us</a>. Always confirm on the outlet's own page before pitching; pages change without notice.</p>
 <a class="next-outlet" href="/outlets/{nxt['slug']}/">Next outlet: {esc(nxt['name'])} →</a>'''
     page(f'/outlets/{r["slug"]}/',r['name'],body,desc=f'{r["name"]}: pitch status, pay and word count, last checked {fmt(r["last_checked"])}.',active='/outlets/',layout='article')
@@ -454,9 +455,9 @@ cbody+=f'''<section class="calls-ics-bar" aria-label="Download all stated deadli
 <p class="sm muted" id="calls-ics-note">{len(dated_calls)} stated deadlines · Works with Apple Calendar, Google Calendar, and Outlook</p></section>'''
 for c in cl:
     cbody+=f'''<article class="call" id="{esc(c["id"])}" data-call><h3>{esc(c["title"])}</h3><p><strong>{esc(c["outlet"])}</strong> · {esc(c["type"])} · {call_badge(c)}</p>
-<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p>{esc(c["details"])}</p>
+<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p data-policy-source>{esc(c["details"])}</p>
 <p class="sm"><a href="{esc(c["link"])}" rel="noopener">Outlet page</a> · {checked(c)}</p></article>'''
-cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: {esc(w["note"])} <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
+cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: <span data-policy-source>{esc(w["note"])}</span> <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
 page('/calls/','Calls & deadlines',cbody,desc="Calendar of themed calls for pitches in criticism and book reviews, with deadlines and sources.")
 # ---------- Newsletter ----------
 nbody=f'''<h1>The Open Calls newsletter</h1><p class="lead">A weekly email: what opened, what's closing, and one short critical note on an outlet.</p>
@@ -538,4 +539,8 @@ for icon in ('favicon.svg','apple-touch-icon.png'):
 shutil.copy(ROOT/'data/outlets.json',OUT/'outlets.json')
 (OUT/'alerts-feed.json').write_text(json.dumps(alert_feed(),ensure_ascii=False)+'\n',encoding='utf-8')
 shutil.copy(ROOT/'worker/_worker.js',OUT/'_worker.js')
+errors = list(check_site(OUT, outlets, cd))
+if errors:
+    print(*errors, sep='\n', file=sys.stderr)
+    sys.exit(1)
 print(f"built {len(PAGES)-len(outlets)} site pages and {len(outlets)} outlet pages -> {OUT} (today={TODAY})")

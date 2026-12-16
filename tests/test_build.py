@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 
+from sitecheck import check_html, check_site, policy_sentences
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -240,21 +242,47 @@ class BuildTest(unittest.TestCase):
         self.assertIn('Open to writers anywhere', alerts)
 
     def test_site_copy_omits_prohibited_wording(self):
-        # Existing source notes describe outlets' submission policies verbatim.
-        source_copy = {
-            value.strip()
-            for row in [*self.outlets, *self.calls['calls'], *self.calls['watch']]
-            for value in row.values()
-            if isinstance(value, str)
-        }
-        banned = re.compile(r'\b(?:AI|generated|assistant|LLM)\b', re.IGNORECASE)
-        for path in self.output.rglob('*.html'):
-            page = PageHTML(path.read_text(encoding='utf-8'))
-            metadata = [attrs['content'] for attrs in page.attributes('meta')
-                        if attrs.get('name') == 'description' or attrs.get('property') in ('og:title', 'og:description')]
-            for text in [*page.text, *metadata]:
-                if text not in source_copy:
-                    self.assertIsNone(banned.search(text), f'{path.relative_to(self.output)}: {text}')
+        self.assertEqual(list(check_site(self.output, self.outlets, self.calls)), [])
+
+    def test_policy_exemption_is_limited_to_source_clauses(self):
+        allowed = policy_sentences(self.outlets, self.calls)
+        self.assertIn('No generative AI.', allowed)
+        url = 'https://thecritic.co.uk/stop-sending-us-ai-articles/'
+        page = f'<p data-policy-source>No generative AI.</p><a href="{url}">{url}</a>'
+        self.assertEqual(check_html(page, allowed), [])
+        for copy in ('Curated with AI help', 'AI-generated', 'gen-AI', 'assistant',
+                     'LLM', 'Artificial Intelligence', 'machine learning', 'machine\nlearning', 'chatbot', 'GPT'):
+            with self.subTest(copy=copy):
+                self.assertTrue(check_html(f'<p>{copy}</p>', allowed))
+        for html in ('<title>No generative AI.</title>', '<dd>No generative AI.</dd>',
+                     '<meta property="og:description" content="No generative AI.">'):
+            self.assertTrue(check_html(html, allowed))
+
+    def test_source_commentary_is_checked_alongside_policy(self):
+        mixed = 'No AI. Curated with AI help'
+        allowed = policy_sentences([{'notes': mixed, 'pays': 'No GPT.'}],
+                                   {'calls': [], 'watch': []})
+        self.assertEqual(allowed, {'No AI.'})
+        self.assertEqual(check_html(f'<p data-policy-source>{mixed}</p>', allowed),
+                         ['Curated with AI help'])
+
+    def test_build_reports_prohibited_copy_in_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            url = 'https://thecritic.co.uk/stop-sending-us-ai-articles/'
+            (output / 'extra.html').write_text('<p>Curated with AI help</p>')
+            (output / 'extra.js').write_text(f'// AI comment\nconst link = "{url}", label = `GPT help`;')
+            (output / 'extra.json').write_text(json.dumps({'url': url, 'title': 'Our chatbot'}))
+            result = subprocess.run(
+                [sys.executable, str(ROOT / 'build.py'), '--out', directory],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('extra.html: Curated with AI help', result.stderr)
+            self.assertIn('extra.js: GPT help', result.stderr)
+            self.assertIn('extra.json: Our chatbot', result.stderr)
+            self.assertNotIn('AI comment', result.stderr)
+            self.assertNotIn(url, result.stderr)
 
 
 if __name__ == '__main__':
