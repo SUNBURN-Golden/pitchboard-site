@@ -33,7 +33,7 @@ main.wrap{padding-top:1.5rem;padding-bottom:2rem}h1{font-size:2rem;line-height:1
 .calls-ics-btn:hover{box-shadow:0 2px 8px var(--shadow);text-decoration:underline}
 .calls-ics-bar p{flex:1 1 17rem;min-width:0;margin:0;line-height:1.5}
 @media (max-width:640px){.calls-ics-bar{flex-direction:column;align-items:stretch;padding:.85rem;gap:.65rem;border-radius:18px}.calls-ics-btn{width:100%}.calls-ics-bar p{flex:auto;text-align:center}}
-.foot{color:var(--text-muted);font:.82rem system-ui,sans-serif;border-top:1px solid var(--border);padding-top:1rem;padding-bottom:2rem}.crumb{font:.9rem system-ui,sans-serif}tr[hidden]{display:none}.subscribe{display:block;margin:1.5rem 0;padding:1rem 1.2rem;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:0}.subscribe h2{margin-top:0}.subscribe iframe{max-width:100%}
+.foot{color:var(--text-muted);font:.82rem system-ui,sans-serif;border-top:1px solid var(--border);padding-top:1rem;padding-bottom:2rem}.crumb{font:.9rem system-ui,sans-serif}.outlets tr[hidden]{display:none !important}.subscribe{display:block;margin:1.5rem 0;padding:1rem 1.2rem;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:0}.subscribe h2{margin-top:0}.subscribe iframe{max-width:100%}
 /* Native subscribe form stays stacked in both narrow cards and article pages. */
 .pb-sub-form{display:flex;flex-direction:column;gap:.75rem;width:100%;min-width:0}
 .pb-sub-input,.pb-sub-btn{width:100%;max-width:100%;min-width:0;min-height:48px;padding:.75rem .8rem;font:1rem/1.5 system-ui,sans-serif;border-radius:6px}

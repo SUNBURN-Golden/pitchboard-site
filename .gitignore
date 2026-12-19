@@ -2,3 +2,4 @@ dist/
 dist-demo/
 shots/
 __pycache__/
+verification-summary.json

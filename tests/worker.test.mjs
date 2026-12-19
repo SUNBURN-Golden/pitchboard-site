@@ -163,7 +163,8 @@ test('internal routes require the secret, and migration is disabled by default',
   env.ALLOW_D1_MIGRATE = 'on';
   const endpoints = [
     ['POST', '/api/internal/migrate'], ['GET', '/api/internal/backup'], ['GET', '/api/internal/pay-reports'],
-    ['POST', '/api/internal/pay-reports/1'], ['POST', '/api/internal/alerts/dispatch']
+    ['POST', '/api/internal/pay-reports/1'], ['POST', '/api/internal/alerts/dispatch'],
+    ['POST', '/api/internal/alerts/dispatch?send=1']
   ];
   for (const [method, route] of endpoints) {
     assert.equal((await request(route, { method })).status, 401);
@@ -227,7 +228,7 @@ test('dispatch matches filters and Seoul date windows, groups email, deduplicate
     return Response.json({ id: 'sent' });
   });
 
-  const first = await app.dispatch();
+  const first = await app.dispatch('?send=1');
   assert.equal(first.status, 200);
   assert.deepEqual(await first.json(), { matched: 1, sent: 1, skipped: 0, remaining: 0, dry_run: false, sending_enabled: true });
   assert.equal(messages.length, 1);
@@ -248,7 +249,7 @@ test('dispatch matches filters and Seoul date windows, groups email, deduplicate
   const unsub = new URL(data.headers['List-Unsubscribe'].slice(1, -1));
   assert.ok(data.text.includes(unsub.href));
 
-  assert.equal((await (await app.dispatch()).json()).sent, 0);
+  assert.equal((await (await app.dispatch('?send=1')).json()).sent, 0);
   assert.equal(messages.length, 1);
   const backup = await (await app.request('/api/internal/backup', { headers: INTERNAL })).json();
   assert.equal(backup.alert_sends.length, 5);
@@ -274,19 +275,22 @@ test('dispatch matches filters and Seoul date windows, groups email, deduplicate
   assert.equal((await (await app.request('/api/alerts/prefs', { headers: session })).json()).enabled, false);
 });
 
-test('dry runs and disabled sending leave baselines and dedup rows untouched', async context => {
+test('dispatch previews by default and leaves all state untouched without exact opt-in and enabled sending', async context => {
   const app = setup(context);
   await app.prefs(await app.member('writer'));
   app.feed.calls = [call('candidate', { opens: null })];
   const resend = context.mock.method(globalThis, 'fetch', async () => assert.fail('must not call Resend'));
-  assert.deepEqual(await (await app.dispatch('?dry_run=1')).json(),
-    { matched: 1, sent: 0, skipped: 1, remaining: 0, dry_run: true, sending_enabled: true });
+  for (const query of [undefined, '?dry_run=1', '?dry_run=0', '?send=true', '?send=0',
+    '?send=1&dry_run=1', '?send=1&send=0', '?send=1&send=1', '?send=1&extra=1']) {
+    assert.deepEqual(await (await app.dispatch(query)).json(),
+      { matched: 1, sent: 0, skipped: 1, remaining: 0, dry_run: true, sending_enabled: true }, query);
+  }
   app.env.ALERTS_SENDING = 'off';
-  assert.equal((await (await app.dispatch()).json()).sending_enabled, false);
+  assert.equal((await (await app.dispatch('?send=1')).json()).sending_enabled, false);
   app.env.ALERTS_SENDING = 'on';
   delete app.env.RESEND_API_KEY;
-  assert.deepEqual(await (await app.dispatch()).json(),
-    { matched: 1, sent: 0, skipped: 1, remaining: 0, dry_run: false, sending_enabled: false });
+  assert.deepEqual(await (await app.dispatch('?send=1')).json(),
+    { matched: 1, sent: 0, skipped: 1, remaining: 0, dry_run: true, sending_enabled: false });
   assert.equal(resend.mock.callCount(), 0);
   const backup = await (await app.request('/api/internal/backup', { headers: INTERNAL })).json();
   assert.equal(backup.alert_prefs[0].started_at, null);
@@ -301,7 +305,7 @@ test('a reminder can send once in each deadline band', async context => {
   const resend = context.mock.method(globalThis, 'fetch', async () => new Response(null));
   for (const [daysLater, sends] of [[0, 0], [1, 1], [5, 0], [6, 1], [8, 0], [9, 0]]) {
     context.mock.timers.setTime(DATE.getTime() + daysLater * 86400000);
-    assert.equal((await (await app.dispatch()).json()).sent, sends);
+    assert.equal((await (await app.dispatch('?send=1')).json()).sent, sends);
   }
   assert.equal(resend.mock.callCount(), 2);
 });
@@ -315,23 +319,23 @@ test('new rolling calls send once, country filters include worldwide, and failed
     emails.push(JSON.parse(options.body).text);
     return new Response(null, { status: emails.length === 1 ? 503 : 200 });
   });
-  assert.equal((await (await app.dispatch()).json()).sent, 0);
+  assert.equal((await (await app.dispatch('?send=1')).json()).sent, 0);
   context.mock.timers.setTime(DATE.getTime() + 1000); // A new listing can appear on the same Seoul day.
   app.feed.calls.push(
     call('New worldwide', { opens: null, deadline: null, pay_usd: null }),
     call('New Canadian', { opens: null, deadline: null, worldwide: false, regions: ['Canada'] }),
     call('New US only', { opens: null, deadline: null, worldwide: false, regions: ['US'] })
   );
-  assert.equal((await (await app.dispatch()).json()).remaining, 1);
+  assert.equal((await (await app.dispatch('?send=1')).json()).remaining, 1);
   assert.deepEqual((await app.env.DB.prepare('SELECT * FROM alert_sends').all()).results, []);
   context.mock.timers.setTime(DATE.getTime() + 86400000);
-  const concurrent = await Promise.all([app.dispatch(), app.dispatch()]);
+  const concurrent = await Promise.all([app.dispatch('?send=1'), app.dispatch('?send=1')]);
   const results = await Promise.all(concurrent.map(response => response.json()));
   assert.equal(results.reduce((total, result) => total + result.sent, 0), 1);
   assert.equal(resend.mock.callCount(), 2);
   assert.match(emails[1], /New worldwide[\s\S]*New Canadian/);
   assert.doesNotMatch(emails[1], /Existing rolling|New US only/);
-  assert.equal((await (await app.dispatch()).json()).matched, 0);
+  assert.equal((await (await app.dispatch('?send=1')).json()).matched, 0);
 });
 
 test('dispatch limits outgoing requests and can pick up deferred members on the next invocation', async context => {
@@ -339,9 +343,9 @@ test('dispatch limits outgoing requests and can pick up deferred members on the 
   for (let i = 0; i < 16; i++) await app.prefs(await app.member('writer' + i));
   app.feed.calls = [call('Matching call')];
   const resend = context.mock.method(globalThis, 'fetch', async () => new Response(null));
-  assert.deepEqual(await (await app.dispatch()).json(),
+  assert.deepEqual(await (await app.dispatch('?send=1')).json(),
     { matched: 16, sent: 15, skipped: 0, remaining: 1, dry_run: false, sending_enabled: true });
-  assert.equal((await (await app.dispatch()).json()).sent, 1);
+  assert.equal((await (await app.dispatch('?send=1')).json()).sent, 1);
   assert.equal(resend.mock.callCount(), 16);
 });
 
@@ -377,6 +381,30 @@ test('pay report validation, anonymous honeypot, conversion, and per-outlet and 
   assert.equal(review.distinct_connections['1'], 1);
   assert.equal(review.reports.some(report => Object.hasOwn(report, 'ip_hash')), false);
   assert.equal(JSON.stringify(review).includes(row.ip_hash), false);
+});
+
+test('outliers use matching piece rates and compare peers by unit and piece type', async context => {
+  const app = setup(context);
+  const drift = { pay_usd_max: 2000, pay_rates: [{ piece: 'essay', usd: 2000 }, { piece: 'short review', usd: 25 }] };
+  app.feed.outlets[2] = app.feed.outlets[3] = drift;
+  app.feed.outlets[4] = { pay_usd_max: 200, pay_rates: [
+    { piece: 'review', usd: 25 }, { piece: 'Longer Review', usd: 50 }, { piece: 'review essay', usd: 200 }
+  ] };
+  const check = async (outlet_id, piece_type, amount, expected, unit = 'piece') => {
+    assert.equal((await app.report({ outlet_id, piece_type, amount, unit })).status, 200);
+    const row = await app.env.DB.prepare('SELECT outlier FROM pay_reports ORDER BY id DESC LIMIT 1').first();
+    assert.equal(row.outlier, expected, [outlet_id, piece_type, amount, unit].join(' '));
+  };
+  await check(2, 'essay', 2000, 0);
+  await check(2, 'review', 25, 0); // The Drift's essay must affect neither reference.
+  await check(2, 'interview', 10, 0); // Unmatched piece, no published comparison.
+  await check(3, 'review', 95, 1); // Above three times the short review rate, with no prior reports.
+  await check(3, 'essay', 25, 1);
+  await check(3, 'review', 0.25, 0, 'word');
+  await check(4, 'review', 145, 0); // Use the highest applicable review rate.
+  await check(4, 'essay', 200, 0);
+  await check(1, 'review', 5, 1); // No breakdown, so compare against the current maximum.
+  await check(5, 'review', 5, 0); // No current rate.
 });
 
 test('public pay aggregates require corroboration per unit; reviewers can approve outliers and reject reports', async context => {

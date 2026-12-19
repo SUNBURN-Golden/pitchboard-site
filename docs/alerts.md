@@ -29,7 +29,7 @@ On the first live dispatch after enabling alerts, a member only gets matches wit
 | `ALERTS_CRON_SECRET` | Secret used in the `X-Pitchboard-Cron` header for every internal endpoint. |
 | `ALLOW_D1_MIGRATE` | Set to `on` temporarily to enable the D1 migration endpoint. Leave it unset for normal operation. |
 | `RESEND_API_KEY` | Secret for the Resend HTTP API. Verify the sending domain in Resend for `The Pitchboard <pitchboard@soulbound.co.kr>`. |
-| `ALERTS_SENDING` | Set to `on` to send. Sending also requires the Resend key and the existing `SESSION_SECRET`. |
+| `ALERTS_SENDING` | Set to `on` to permit owner-authorized delivery. Delivery also requires the Resend key and the existing `SESSION_SECRET`. |
 | `IP_HASH_SALT` | Secret used to hash client IPs for pay-report limits and corroboration. Keep it stable so the same connection continues to count as one. |
 
 The existing `DB` binding and `0001_members.sql` schema remain in use. If the database still needs the alerts and pay reports schema, take a backup, set `ALLOW_D1_MIGRATE` to `on` in the Pages environment, and call the migration endpoint. Remove `ALLOW_D1_MIGRATE` after the migration succeeds. Store the backup privately because it includes member addresses and stored IP hashes.
@@ -38,10 +38,12 @@ The existing `DB` binding and `0001_members.sql` schema remain in use. If the da
 | --- | --- |
 | `GET /api/internal/backup` | JSON arrays for `members`, `alert_prefs`, `alert_sends`, `pay_reports`, and `alert_call_seen`. Missing tables return empty arrays. |
 | `POST /api/internal/migrate` | Idempotently applies `migrations/0002_alerts_and_pay_reports.sql`, embedded in the worker. Authenticated requests receive `404` with `{"error":"not_found"}` unless `ALLOW_D1_MIGRATE` is `on`. |
-| `POST /api/internal/alerts/dispatch` | Run daily from the external scheduler. Add `?dry_run=1` to preview. |
+| `POST /api/internal/alerts/dispatch` | Preview by default, including when delivery is configured. Keep scheduled checks in preview mode. |
 | `GET /api/internal/pay-reports` | Lists reports for review and includes the distinct connection count per outlet. |
 | `POST /api/internal/pay-reports/<id>` | Sets a report's status using a JSON body with `status` set to `approved` or `rejected`. |
 
-For dispatch, `matched` counts member digests with undelivered matches, `sent` counts successful emails, `skipped` counts digests skipped because sending was bypassed or the rows were already claimed or preferences changed, and `remaining` counts failed or deferred digests. Dry runs and disabled sending leave all dispatch state untouched. The worker attempts at most 15 emails per request, allowing for 47 subrequests if every attempt fails. If a successful batch leaves deferred matches, call the endpoint again to continue. See the [Workers subrequest limits](https://developers.cloudflare.com/workers/platform/limits/) and [Resend send-email API](https://resend.com/docs/api-reference/emails/send-email).
+Only with explicit owner approval, use the exact query `?send=1` on the authenticated dispatch POST. Every other query, including `?dry_run=0`, duplicate flags and mixed options, previews. The response reports `sending_enabled` for configuration and `dry_run` for the actual mode of this request. A preview leaves all dispatch state untouched.
+
+For dispatch, `matched` counts member digests with undelivered matches, `sent` counts successful emails, `skipped` counts digests skipped because sending was bypassed or the rows were already claimed or preferences changed, and `remaining` counts failed or deferred digests. The worker attempts at most 15 emails per request, allowing for 47 subrequests if every attempt fails. If a successful batch leaves deferred matches, each follow-up delivery requires the same approval. See the [Workers subrequest limits](https://developers.cloudflare.com/workers/platform/limits/) and [Resend send-email API](https://resend.com/docs/api-reference/emails/send-email).
 
 Each email includes a signed unsubscribe URL in the body and in the `List-Unsubscribe` header. Both clicking the link and the mail client's one-click POST turn alerts off immediately. Rotating `SESSION_SECRET` also invalidates existing unsubscribe links. Members can always turn alerts off in their preferences.
