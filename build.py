@@ -3,16 +3,30 @@
 Usage: python3 build.py [--out dist] [--today YYYY-MM-DD] [--demo-sponsor]
 Reads data/outlets.json + data/calls.json (+ optional data/sponsors.json), writes static HTML to dist/.
 """
-import json, re, shutil, sys, html, datetime as dt
+import argparse
+import datetime as dt
+import html
+import json
 from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+
+from editorial_data import (CURRENT_PAY, call_phase, iso_date, kst_today, matching_rate,
+                            nbcc_date, pay_status as classify_pay, public_records, slug, unpaid)
 from sitecheck import check_site
-ROOT=Path(__file__).parent
-args=sys.argv[1:]
-def opt(n,default=None):
-    return args[args.index(n)+1] if n in args else default
-OUT=ROOT/opt('--out','dist')
-TODAY=dt.date.fromisoformat(opt('--today',dt.date.today().isoformat()))
-DEMO='--demo-sponsor' in args
+from staging import promote
+
+ROOT = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--out', type=Path, default=Path('dist'))
+parser.add_argument('--today', type=iso_date, default=kst_today())
+parser.add_argument('--demo-sponsor', action='store_true')
+args = parser.parse_args()
+DEST = ROOT / args.out
+TODAY = args.today
+DEMO = args.demo_sponsor
 SITE="The Pitchboard"
 CONTACT="pitchboard@soulbound.co.kr"
 CONTACT_LINK=f'<a href="mailto:{CONTACT}">{CONTACT}</a>'
@@ -36,20 +50,31 @@ def subscribe_box(h='Get the weekly Open Calls email',note=True,keep_loader=Fals
 </form>{loader}{n}</section>'''
 STALE_DAYS=90
 esc=lambda s: html.escape(str(s),quote=True) if s is not None else ''
-outlets=json.load(open(ROOT/'data/outlets.json'))
-cd=json.load(open(ROOT/'data/calls.json'))
-sponsors=json.load(open(ROOT/'data/sponsors.json')) if (ROOT/'data/sponsors.json').exists() else {"featured":[],"digest_slot":None}
+def load_json(name):
+    return json.loads((ROOT / 'data' / name).read_text(encoding='utf-8'))
+
+try:
+    public_outlets, cd = public_records(load_json('outlets.json'), load_json('calls.json'), TODAY)
+    outlets = [dict(row, slug=slug(row['name'])) for row in public_outlets]
+    phases = {c['id']: call_phase(c, TODAY) for c in cd['calls']}
+except ValueError as error:
+    parser.error(str(error))
+active_calls = [c for c in cd['calls'] if phases[c['id']] != 'closed']
+closed_calls = [c for c in cd['calls'] if phases[c['id']] == 'closed']
+sponsors = load_json('sponsors.json') if (ROOT/'data/sponsors.json').exists() else {"featured":[],"digest_slot":None}
 if DEMO:
     sponsors={"featured":[{"outlet":"The Yale Review","label":"DEMO - not a real sponsorship"}],"digest_slot":{"sponsor":"Example MFA Program (demo)","text":"This is a demo of how a paid sponsor slot is labeled. Not a real advertiser.","link":"#"}}
-def slug(n): return re.sub(r'[^a-z0-9]+','-',n.lower()).strip('-')
-for r in outlets: r['slug']=slug(r['name'])
 featured={f['outlet'] for f in sponsors['featured']}
 STATUS={'open':('Open','s-open','Accepting pitches or submissions at the time we checked.'),
  'pitch-first':('Pitch first','s-pitch','You must pitch before writing; finished drafts are not wanted or are secondary.'),
  'closed':('Closed','s-closed','Not accepting pitches/submissions for criticism when checked.'),
  'periodic-calls':('Calls only','s-calls','Takes work only during announced calls or windows.'),
  'no-public-guidelines':('No public guidelines','s-none','We found no public freelance pitch page; status is unknown.')}
-def d_(s): return dt.date.fromisoformat(s)
+def d_(s):
+    date = iso_date(s)
+    if date is None:
+        raise ValueError('expected a non-null date')
+    return date
 def fmt(s): 
     x=d_(s); return f"{x.day} {x.strftime('%b %Y')}"
 def age(r): return (TODAY-d_(r['last_checked'])).days
@@ -65,38 +90,8 @@ def checked(r):
 def short(s,n=70):
     if not s: return '<span class="muted">not recorded</span>'
     return esc(s if len(s)<=n else s[:n].rsplit(' ',1)[0]+'…')
-CURRENT_PAY={'verified','reported'}
-
-def unpaid(text):
-    return bool(re.search(r'\b(?:no pay(?:ment)?|no monetary compensation|(?:does|do) not pay|not paid|unpaid)\b', text or '', re.I))
-
-def nbcc_date(r):
-    for text in (r.get('nbcc_last_updated'),r.get('pays')):
-        match=re.search(r'\b\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})\b',text or '')
-        if match:
-            value=match.group()
-            try:
-                return dt.datetime.strptime(value,'%m/%d/%Y' if len(value.split('/')[-1])==4 else '%m/%d/%y').date()
-            except ValueError:
-                continue
-    return None
-
 def pay_status(r):
-    if r.get('pay_status'): return r['pay_status']
-    text=(r.get('pays') or '').strip().lower()
-    if unpaid(text): return 'no_pay'
-    if not text or text=='unpublished' or r.get('verification')=='third_party_only': return 'unknown'
-    source=r.get('pays_source') or ''
-    figure=r.get('pay_usd_max') is not None or r.get('pay_usd_per_word') is not None
-    if not figure and not re.search(r'[$£€]\s*\d',text): return 'unknown'
-    if source.startswith('nbcc'):
-        date=nbcc_date(r)
-        if not date or (date.year+2,date.month,date.day)<(TODAY.year,TODAY.month,TODAY.day):
-            return 'historical'
-        return 'reported'
-    if source=='outlet' and not text.startswith(('unpublished','not publicly listed')):
-        return 'verified'
-    return 'unknown'
+    return classify_pay(r, TODAY)
 
 def current_pay_usd(r):
     return r.get('pay_usd_max') if pay_status(r) in CURRENT_PAY else None
@@ -135,8 +130,7 @@ def call_pay_usd(call,outlet):
     if unpaid(call.get('pay')): return 0
     if pay_status(outlet) not in CURRENT_PAY: return None
     if outlet.get('pay_rates'):
-        piece=(call.get('pay_piece') or '').strip().casefold()
-        return next((rate['usd'] for rate in outlet['pay_rates'] if rate['piece'].casefold()==piece),None)
+        return matching_rate(outlet['pay_rates'], call.get('pay_piece'))
     return current_pay_usd(outlet)
 
 VER={'outlet_page_fetched':'Outlet page read directly','outlet_page_search_excerpt':"Outlet page text seen via a search excerpt (site may block non-browser reads)",'third_party_only':'Only third-party sources found; treat as unconfirmed','nbcc_only':'NBCC sheet only; not checked on the outlet page'}
@@ -215,19 +209,13 @@ def table(rs,id_=''):
     idattr=(' id="%s"'%id_) if id_ else ''
     return f'<div class="tablewrap"><table role="table" class="outlets"{idattr}>{HEAD}<tbody role="rowgroup">{"".join(row(r) for r in rs)}</tbody></table></div>'
 cnt=lambda s:sum(1 for r in outlets if r['status']==s)
-def iso_date(value):
-    if not isinstance(value,str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',value): return None
-    try:
-        return d_(value)
-    except ValueError:
-        return None
 def call_deadline(c):
     return iso_date(c.get('deadline'))
 
 def call_status(c):
     ddl=call_deadline(c)
     opens=iso_date(c.get('opens'))
-    if ddl and ddl<TODAY: return 'Closed', 's-closed'
+    if phases[c['id']] == 'closed': return 'Closed', 's-closed'
     if opens and opens>TODAY:
         k=(opens-TODAY).days
         return f'Opens in {k} day{"s" if k!=1 else ""}', 's-calls'
@@ -249,7 +237,7 @@ def call_dates(c):
     return ' · '.join(dates)
 
 calls_by_outlet={}
-for c in cd['calls']:
+for c in active_calls:
     calls_by_outlet.setdefault(c['outlet'], []).append(c)
 
 def outlet_calls(name):
@@ -285,7 +273,7 @@ ALERT_REGIONS={
 def alert_feed():
     catalog={r['name']:r for r in outlets}
     calls=[]
-    for call in cd['calls']:
+    for call in active_calls:
         outlet=catalog.get(call['outlet'], {})
         keywords=' '.join((call['outlet'], outlet.get('notes') or '', call['title'], call.get('details') or ''))
         genres=[key for key, (_, pattern) in ALERT_GENRES.items() if re.search(rf'\b(?:{pattern})\b', keywords, re.I)]
@@ -303,7 +291,13 @@ def alert_feed():
         })
     return {
         'calls':calls, 'genres':list(ALERT_GENRES), 'kinds':CALL_KINDS, 'regions':list(ALERT_REGIONS),
-        'outlets':{r['id']:{'pay_usd_max':current_pay_usd(r)} for r in outlets},
+        'outlets': {
+            r['id']: {
+                'pay_usd_max': current_pay_usd(r),
+                'pay_rates': [{'piece': rate['piece'], 'usd': rate['usd']}
+                              for rate in r.get('pay_rates', [])] if pay_status(r) in CURRENT_PAY else [],
+            } for r in outlets
+        },
     }
 
 def choices(options):
@@ -332,18 +326,15 @@ def pay_report_box(outlet):
 </div><div hidden><label>Leave blank <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <p><button type="submit" disabled>Submit pay report</button></p><p class="sm" role="status"></p>
 </form></details><noscript><p>Pay reports require JavaScript.</p></noscript></section>'''
+# Prepare all artifacts in a new tree. A failed render never touches the previous build.
+DEST.parent.mkdir(parents=True, exist_ok=True)
+staging = tempfile.TemporaryDirectory(dir=DEST.parent, prefix='.pitchboard-build-')
+OUT = Path(staging.name) / 'site'
+
 # ---------- Home ----------
 openr=sorted([r for r in outlets if r['status'] in('open','pitch-first') and pay_status(r)!='no_pay'],key=lambda r:(r['name'] not in featured,-d_(r['last_checked']).toordinal(),r['name'].lower()))
 paytop=sorted((r for r in outlets if current_pay_usd(r) is not None),key=lambda r:(-current_pay_usd(r),r['name'].lower()))[:4]
-due=[]
-for c in cd['calls']:
-    try:
-        ddl=call_deadline(c)
-        op=d_(c['opens']) if c.get('opens') else None
-    except (TypeError,ValueError):
-        continue
-    if op and op>TODAY: continue
-    if ddl and ddl>=TODAY: due.append(c)
+due = [c for c in active_calls if phases[c['id']] == 'open']
 due=sorted(due,key=lambda c:(c['deadline'],str(c.get('id') or '')))[:4]
 def toprate(r):
     v=current_pay_usd(r)
@@ -356,7 +347,7 @@ def rate_row(r):
 ratetbl=('<div class="rate-tbl"><div class="rate-tr rate-th"><span>Outlet · length · checked</span><span>Top rate</span><span>Status</span><span></span></div>'
  +''.join(rate_row(r) for r in openr[:8])+'</div>')
 paycards='<div class="pay-strip">'+''.join(
- f'<a class="pay-card" href="{esc("/outlets/"+r["slug"]+"/")}"><span class="pay-amt">{top_figure(r,current_pay_usd(r))}</span><b>{esc(r["name"])}</b><span class="muted sm">Checked {fmt(r["last_checked"])}</span></a>'
+ f'<a class="pay-card" href="{esc("/outlets/"+r["slug"]+"/")}"><span class="pay-amt">{top_figure(r,current_pay_usd(r))}</span><b>{esc(r["name"])}</b><span class="muted sm">{esc(pay_src_label(r))} · Checked {fmt(r["last_checked"])}</span></a>'
  for r in paytop)+'</div>'
 duecards=''.join(f'''<article class="call due-card" data-call><h3>{esc(c["title"])}</h3>
 <p><strong>{esc(c["outlet"])}</strong> · {esc(c["type"])} · {call_badge(c)}</p>
@@ -406,12 +397,12 @@ for r in outlets:
 {f'<dt>Links</dt><dd>{" · ".join(links)}</dd>' if links else ''}</dl>
 {pay_report_box(r)}
 {outlet_calls(r['name'])}
-<h2>Pitch notes</h2><p data-policy-source>{esc(r.get("notes") or "No notes yet.")}</p>
+<h2>Pitch notes</h2><p>{esc(r.get("notes") or "No notes yet.")}</p>
 <p class="note">Spot something out of date? <a href="/about/#corrections">Tell us</a>. Always confirm on the outlet's own page before pitching; pages change without notice.</p>
 <a class="next-outlet" href="/outlets/{nxt['slug']}/">Next outlet: {esc(nxt['name'])} →</a>'''
     page(f'/outlets/{r["slug"]}/',r['name'],body,desc=f'{r["name"]}: pitch status, pay and word count, last checked {fmt(r["last_checked"])}.',active='/outlets/',layout='article')
 # ---------- Calls ----------
-dated_calls=sorted((c for c in cd['calls'] if call_deadline(c) is not None),key=lambda c:(c['deadline'],c['id']))
+dated_calls=sorted((c for c in active_calls if call_deadline(c) is not None),key=lambda c:(c['deadline'],c['id']))
 ics_url=BASE+'/calls/?utm_source=ics&utm_medium=referral&utm_campaign=viral_w1'
 def ics_text(value):
     return (str(value).replace('\\','\\\\').replace('\r\n','\n').replace('\r','\n')
@@ -448,16 +439,22 @@ ics_lines.append('END:VCALENDAR')
 ics_path=OUT/'calls/deadlines.ics'
 ics_path.parent.mkdir(parents=True,exist_ok=True)
 ics_path.write_bytes(('\r\n'.join(ics_fold(line) for line in ics_lines)+'\r\n').encode('utf-8'))
-cl=sorted(cd['calls'],key=lambda c:call_deadline(c) or dt.date.max)
+cl=sorted(active_calls,key=lambda c:call_deadline(c) or dt.date.max)
 cbody='<h1>Calls &amp; deadlines</h1><p class="muted">Reading windows and calls for criticism, with deadlines. The list is short: it includes only items we have read on the outlet\'s own page. We add themed calls as we confirm them.</p>'
-cbody+=f'''<section class="calls-ics-bar" aria-label="Download all stated deadlines">
+cbody+=f'''<section class="calls-ics-bar" aria-label="Download upcoming deadlines">
 <a class="btn calls-ics-btn" href="/calls/deadlines.ics" aria-describedby="calls-ics-note"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/></svg><span>Add deadlines to your calendar (.ics)</span></a>
 <p class="sm muted" id="calls-ics-note">{len(dated_calls)} stated deadlines · Works with Apple Calendar, Google Calendar, and Outlook</p></section>'''
 for c in cl:
     cbody+=f'''<article class="call" id="{esc(c["id"])}" data-call><h3>{esc(c["title"])}</h3><p><strong>{esc(c["outlet"])}</strong> · {esc(c["type"])} · {call_badge(c)}</p>
-<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p data-policy-source>{esc(c["details"])}</p>
+<p>{call_dates(c)} · Pay: {esc(c["pay"])}</p><p>{esc(c["details"])}</p>
 <p class="sm"><a href="{esc(c["link"])}" rel="noopener">Outlet page</a> · {checked(c)}</p></article>'''
-cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: <span data-policy-source>{esc(w["note"])}</span> <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
+if closed_calls:
+    cbody += '<h2>Closed calls</h2><ul class="watch">' + ''.join(
+        f'<li id="{esc(c["id"])}">{esc(c["title"])} · Closed'
+        + (f' {date_time(c["deadline"])}' if c.get('deadline') else '') + '</li>'
+        for c in sorted(closed_calls, key=lambda c: c.get('deadline') or '', reverse=True)
+    ) + '</ul>'
+cbody+='<h2>Recently closed or worth watching</h2><ul class="watch">'+''.join(f'<li><strong>{esc(w["outlet"])}</strong>: <span>{esc(w["note"])}</span> <a href="{esc(w["link"])}" rel="noopener">page</a></li>' for w in cd['watch'])+'</ul>'
 page('/calls/','Calls & deadlines',cbody,desc="Calendar of themed calls for pitches in criticism and book reviews, with deadlines and sources.")
 # ---------- Newsletter ----------
 nbody=f'''<h1>The Open Calls newsletter</h1><p class="lead">A weekly email: what opened, what's closing, and one short critical note on an outlet.</p>
@@ -530,17 +527,22 @@ page('/alerts/','Email alerts',f'''<h1>Custom email alerts</h1>
 page('/404','Not found','<h1>Page not found</h1><p><a href="/">Back to home</a> · <a href="/outlets/">Directory</a></p>',
      desc="The page you requested could not be found on The Pitchboard.")
 # ---------- static ----------
-shutil.copytree(ROOT/'static',OUT/'static',dirs_exist_ok=True)
+shutil.copytree(ROOT/'static',OUT/'static')
 for icon in ('favicon.svg','apple-touch-icon.png'):
     shutil.copyfile(OUT/'static'/icon,OUT/icon)
 (OUT/'robots.txt').write_text(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}/sitemap.xml\n")
-(OUT/"_headers").unlink(missing_ok=True)
 (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<!-- The Pitchboard sitemap -->\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{u}</loc><lastmod>{TODAY.isoformat()}</lastmod></url>\n' for u in sorted(set(PAGES)) if not u.endswith(('/signup/','/account/')))+'</urlset>\n')
-shutil.copy(ROOT/'data/outlets.json',OUT/'outlets.json')
+(OUT/'outlets.json').write_text(json.dumps(public_outlets, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 (OUT/'alerts-feed.json').write_text(json.dumps(alert_feed(),ensure_ascii=False)+'\n',encoding='utf-8')
 shutil.copy(ROOT/'worker/_worker.js',OUT/'_worker.js')
-errors = list(check_site(OUT, outlets, cd))
+errors = list(check_site(OUT))
 if errors:
     print(*errors, sep='\n', file=sys.stderr)
     sys.exit(1)
-print(f"built {len(PAGES)-len(outlets)} site pages and {len(outlets)} outlet pages -> {OUT} (today={TODAY})")
+try:
+    promote(OUT, DEST)
+except (ValueError, OSError) as error:
+    parser.error(str(error))
+finally:
+    staging.cleanup()
+print(f"built {len(PAGES)-len(outlets)} site pages and {len(outlets)} outlet pages -> {DEST} (today={TODAY})")

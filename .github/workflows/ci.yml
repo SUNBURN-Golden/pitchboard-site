@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: python3 -m pip install pytest
+      - run: python3 scripts/validate_data.py
       - run: python3 build.py
-      - run: python3 -m pytest -q tests
+      - run: python3 sitecheck.py --out dist
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
       - run: node --test tests/

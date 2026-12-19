@@ -5,12 +5,14 @@ from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from sitecheck import check_html, check_site, policy_sentences
+from editorial_data import call_phase, iso_date, matching_rate, public_note, public_records
+from sitecheck import check_html, check_site, violations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -170,7 +172,9 @@ class BuildTest(unittest.TestCase):
                 current = status in {'verified', 'reported'}
                 maximum = outlet.get('pay_usd_max') if current else None
                 self.assertEqual(attrs['data-paymax'], '' if maximum is None else str(maximum))
-                self.assertEqual(feed['outlets'][str(outlet['id'])], {'pay_usd_max': maximum})
+                rates = [{'piece': r['piece'], 'usd': r['usd']} for r in outlet.get('pay_rates', [])]
+                self.assertEqual(feed['outlets'][str(outlet['id'])],
+                                 {'pay_usd_max': maximum, 'pay_rates': rates if current else []})
                 has_pay = current and (maximum is not None or outlet.get('pay_usd_per_word') is not None)
                 self.assertEqual(attrs['data-pay'], '1' if has_pay else '0')
         for name in ('The Markaz Review', 'The New Republic'):
@@ -192,13 +196,22 @@ class BuildTest(unittest.TestCase):
 
     def test_piece_rates(self):
         drift = next(r for r in self.outlets if r['name'] == 'The Drift')
-        self.assertIn({'piece': 'short review', 'usd': 25}, drift['pay_rates'])
+        feed = json.loads(self.read('alerts-feed.json'))
+        rates = feed['outlets'][str(drift['id'])]['pay_rates']
+        self.assertIn({'piece': 'short review', 'usd': 25}, rates)
+        self.assertEqual(matching_rate(rates, 'review'), 25)
+        self.assertEqual(matching_rate(rates, 'Essay'), 2000)
+        self.assertIsNone(matching_rate(rates, 'interview'))
         self.assertIn('$2,000 · essay', self.directory_rows()['The Drift'])
         home = self.read('index.html')
         self.assertIn('href="/outlets/the-drift/"><span class="pay-amt">$2,000 · essay</span>', home)
         self.assertIn('Essay: $2,000 · Short review: $25', self.read(self.outlet_path('The Drift')))
         page = self.read(self.outlet_path('The Ex-Puritan (formerly The Puritan)'))
         self.assertIn('Review: CAD 100 (~US$72)', page)
+
+    def test_reported_high_pay_is_qualified_on_homepage(self):
+        cards = self.read('index.html').split('class="pay-strip">', 1)[1].split('</section>', 1)[0]
+        self.assertRegex(cards, r'The Wall Street Journal</b>[^<]*<span[^>]+>NBCC rate-sheet figure from')
 
     def test_newsletter_has_weekly_archive_and_keeps_beehiiv(self):
         text = self.read('newsletter/index.html')
@@ -241,48 +254,158 @@ class BuildTest(unittest.TestCase):
         self.assertIn('href="/signup/">Sign in to set up alerts', alerts)
         self.assertIn('Open to writers anywhere', alerts)
 
-    def test_site_copy_omits_prohibited_wording(self):
-        self.assertEqual(list(check_site(self.output, self.outlets, self.calls)), [])
+    def test_public_copy_is_clean_including_urls_search_and_feeds(self):
+        self.assertEqual(list(check_site(self.output)), [])
+        raw = {r['name']: r for r in self.outlets}
+        public = {r['name']: r for r in json.loads(self.read('outlets.json'))}
+        self.assertIn('GenAI', raw['Strange Horizons']['notes'])
+        self.assertIn('Essay/roundtable rates', public['Strange Horizons']['notes'])
+        self.assertIn('50% of commercial reprint fees.', public['In These Times']['notes'])
+        self.assertIsNone(public['The Critic (UK)']['source_url'])
+        self.assertEqual(public['The Critic (UK)']['url'], raw['The Critic (UK)']['url'])
+        for path in self.output.rglob('*'):
+            if path.suffix in ('.html', '.json', '.js', '.ics'):
+                self.assertFalse(list(violations(path.read_text())), path)
 
-    def test_policy_exemption_is_limited_to_source_clauses(self):
-        allowed = policy_sentences(self.outlets, self.calls)
-        self.assertIn('No generative AI.', allowed)
-        url = 'https://thecritic.co.uk/stop-sending-us-ai-articles/'
-        page = f'<p data-policy-source>No generative AI.</p><a href="{url}">{url}</a>'
-        self.assertEqual(check_html(page, allowed), [])
-        for copy in ('Curated with AI help', 'AI-generated', 'gen-AI', 'assistant',
-                     'LLM', 'Artificial Intelligence', 'machine learning', 'machine\nlearning', 'chatbot', 'GPT'):
+    def test_hidden_rows_stay_hidden_with_mobile_grid(self):
+        self.assertRegex(self.read('static/style.css'),
+                         r'\.outlets\s+tr\[hidden\]\s*\{\s*display:\s*none\s*!important\s*;?\s*\}')
+
+
+class EditorialTest(unittest.TestCase):
+    def test_no_exemptions_for_policy_text_or_attributes(self):
+        for copy in ('Curated with AI help', 'AI-generated', 'gen-AI', 'GenAI', 'A.I.', 'gen_ai',
+                     'assistant', 'LLMs', 'Artificial Intelligence', 'machine learning',
+                     'machine\nlearning', 'chatbot', 'GPT', 'ChatGPT', 'OpenAI', 'A&#73;',
+                     'artificial <em>intelligence</em>', 'Gen\u200bAI'):
             with self.subTest(copy=copy):
-                self.assertTrue(check_html(f'<p>{copy}</p>', allowed))
-        for html in ('<title>No generative AI.</title>', '<dd>No generative AI.</dd>',
-                     '<meta property="og:description" content="No generative AI.">'):
-            self.assertTrue(check_html(html, allowed))
+                self.assertTrue(check_html(f'<p data-policy-source>No {copy}.</p>'))
+        for html in ('<title>No generative AI.</title>', '<tr data-text="No GenAI.">',
+                     '<meta property="og:description" content="No generative AI.">',
+                     '<a href="https://example.org/no-ai/">Source</a>'):
+            self.assertTrue(check_html(html))
+        self.assertFalse(check_html('<p>Paid essays by email. Grain magazine.</p>'))
+        self.assertEqual(public_note('No AI. Curated with AI help.'), 'Curated with AI help.')
 
-    def test_source_commentary_is_checked_alongside_policy(self):
-        mixed = 'No AI. Curated with AI help'
-        allowed = policy_sentences([{'notes': mixed, 'pays': 'No GPT.'}],
-                                   {'calls': [], 'watch': []})
-        self.assertEqual(allowed, {'No AI.'})
-        self.assertEqual(check_html(f'<p data-policy-source>{mixed}</p>', allowed),
-                         ['Curated with AI help'])
-
-    def test_build_reports_prohibited_copy_in_output(self):
+    def test_cli_detects_every_artifact_and_rejects_empty_or_invalid_input(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            url = 'https://thecritic.co.uk/stop-sending-us-ai-articles/'
-            (output / 'extra.html').write_text('<p>Curated with AI help</p>')
-            (output / 'extra.js').write_text(f'// AI comment\nconst link = "{url}", label = `GPT help`;')
-            (output / 'extra.json').write_text(json.dumps({'url': url, 'title': 'Our chatbot'}))
-            result = subprocess.run(
-                [sys.executable, str(ROOT / 'build.py'), '--out', directory],
-                capture_output=True, text=True,
-            )
+            output = Path(directory) / 'dist'
+            cmd = [sys.executable, str(ROOT / 'sitecheck.py')]
+            def check(*args):
+                return subprocess.run([*cmd, *args], cwd=directory, text=True, capture_output=True)
+
+            self.assertNotEqual(check().returncode, 0)
+            output.mkdir()
+            self.assertNotEqual(check().returncode, 0)
+            (output / 'index.html').write_text('<p>Pitch here.</p>')
+            self.assertEqual(check().returncode, 0)
+            files = {'page.html': '<tr data-text="No GenAI.">',
+                     'app.js': 'const label = "GPT help"',
+                     'outlets.json': r'[{"notes":"No \u0041I."}]',
+                     'duplicate.json': '{"copy":"GenAI", "copy":"ok"}',
+                     'bad.json': '{"notes":',
+                     'calendar.ics': 'DESCRIPTION:Details: No Gen\r\n AI.\r\n'}
+            for name, content in files.items():
+                (output / name).write_text(content)
+            result = check('--out', str(output))
             self.assertEqual(result.returncode, 1)
-            self.assertIn('extra.html: Curated with AI help', result.stderr)
-            self.assertIn('extra.js: GPT help', result.stderr)
-            self.assertIn('extra.json: Our chatbot', result.stderr)
-            self.assertNotIn('AI comment', result.stderr)
-            self.assertNotIn(url, result.stderr)
+            for name in files:
+                self.assertIn(name + ':', result.stderr)
+            self.assertIn('prohibited wording', result.stderr)
+            self.assertIn('cannot check file', result.stderr)
+
+
+class RebuildTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / 'dist'
+        for name in ('build.py', 'sitecheck.py', 'editorial_data.py', 'staging.py'):
+            shutil.copy(ROOT / name, self.root)
+        for name in ('static', 'worker', 'data'):
+            shutil.copytree(ROOT / name, self.root / name)
+        self.data = self.root / 'data/calls.json'
+        self.calls = json.loads(self.data.read_text())
+
+    def build(self, day='2026-12-20', **options):
+        self.data.write_text(json.dumps(self.calls))
+        return subprocess.run([sys.executable, 'build.py', '--today', day], cwd=self.root,
+                              capture_output=True, text=True, **options)
+
+    def test_invalid_calendar_dates_are_never_rolling(self):
+        self.assertIsNone(iso_date(None))
+        for value in ('2026-11-31', '20260203', '2026-W51-1', '2026-1-1', '', 0, False):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                iso_date(value)
+        self.calls['calls'][0]['deadline'] = '2026-11-31'
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('2026-11-31', result.stderr)
+        self.assertIn(self.calls['calls'][0]['id'], result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_newer_verification_or_another_call_can_supersede_an_ended_window(self):
+        today = dt.date(2026, 12, 20)
+        row = {'name': 'Journal', 'last_checked': '2026-12-10', 'status': 'open'}
+        window = {'type': 'Reading window', 'outlet': 'Journal', 'opens': '2026-12-01',
+                  'deadline': '2026-12-15', 'details': 'Read the guidelines.'}
+
+        def status(outlet, *calls):
+            rows, _ = public_records([outlet], {'calls': list(calls), 'watch': []}, today)
+            return rows[0]['status']
+
+        self.assertEqual(status(row, window), 'periodic-calls')
+        self.assertEqual(row['status'], 'open')
+        self.assertEqual(status(dict(row, last_checked='2026-12-16'), window), 'open')
+        self.assertEqual(status(row, window, dict(window, deadline='2026-12-24')), 'open')
+
+    def test_expired_and_explicitly_closed_calls_are_history_only(self):
+        self.calls['calls'].append(dict(self.calls['calls'][0], id='cancelled', status='closed',
+                                        deadline='2026-12-31'))
+        self.build(check=True)
+        calendar = (self.out / 'calls/deadlines.ics').read_text()
+        history = (self.out / 'calls/index.html').read_text().split('<h2>Closed calls</h2>')
+        feed = json.loads((self.out / 'alerts-feed.json').read_text())
+        for call_id in ('agni-fall-2026', 'cancelled'):
+            self.assertIn(f'id="{call_id}"', history[1])
+            self.assertNotIn(call_id, history[0])
+            self.assertNotIn(call_id, calendar)
+            self.assertNotIn(call_id, {c['id'] for c in feed['calls']})
+            for path in ('index.html', 'outlets/agni/index.html'):
+                self.assertNotIn(call_id, (self.out / path).read_text())
+        public = json.loads((self.out / 'outlets.json').read_text())
+        agni = next(r for r in public if r['name'] == 'AGNI')
+        self.assertEqual(agni['status'], 'periodic-calls')
+        self.assertNotIn('currently open', agni['notes'])
+        self.assertIn('UID:threepenny-2027@', calendar)  # future windows stay on the calendar
+        self.assertEqual((self.out / 'index.html').read_text().count('class="call due-card"'), 3)
+
+    def test_inclusive_deadline_and_rebuild_remove_stale_artifacts(self):
+        self.build('2026-12-25', check=True)
+        ics = self.out / 'calls/deadlines.ics'
+        self.assertIn('UID:ex-puritan-winter-2027@', ics.read_text())
+        stale = self.out / 'outlets/removed/index.html'
+        stale.parent.mkdir()
+        stale.write_text('Old page')
+        self.build('2026-12-26', check=True)
+        self.assertFalse(stale.exists())
+        self.assertNotIn('UID:ex-puritan-winter-2027@', ics.read_text())
+        self.assertNotIn('ex-puritan-winter-2027', (self.out / 'alerts-feed.json').read_text())
+        call = {'opens': '2027-01-01', 'deadline': None}
+        self.assertEqual(call_phase(call, dt.date(2026, 12, 31)), 'upcoming')
+        self.assertEqual(call_phase(call, dt.date(2027, 1, 1)), 'rolling')
+
+    def test_failed_editorial_gate_preserves_previous_site(self):
+        self.build(check=True)
+        home = (self.out / 'index.html').read_bytes()
+        self.calls['calls'][1]['details'] = 'Curated with AI help.'
+        result = self.build('2027-01-01')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('prohibited wording', result.stderr)
+        self.assertIn('deadlines.ics', result.stderr)
+        self.assertEqual(home, (self.out / 'index.html').read_bytes())
+        self.assertFalse(list(self.root.glob('.pitchboard-build-*')))
 
 
 if __name__ == '__main__':

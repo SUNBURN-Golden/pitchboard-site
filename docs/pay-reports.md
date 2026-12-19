@@ -15,7 +15,9 @@ Outlet pages accept anonymous amounts for a piece or a word, the currency, the p
 
 The worker uses fixed approximate rates. GBP, CAD, and AUD use the same values as [the directory](../data/FX_NOTE.md). The permitted range is above zero and up to USD 20,000 per piece or USD 5 per word. “Other” retains the original amount for review, up to one billion in the original currency. With no currency code for conversion, its stored USD value is empty and it stays out of the public figures.
 
-Each report starts as pending. The worker flags a USD per-piece report when it exceeds three times the outlet's recorded `pay_usd_max` or falls below one-tenth of it. For either unit, it also flags rates greater than three times or below one-third of the median of other comparable reports for that outlet and unit. The comparison uses converted reports that are unflagged or approved and excludes rejected reports. If a reference figure is missing, that comparison is skipped.
+Each report starts as pending. The worker flags a USD per-piece report when it exceeds three times the current published rate or falls below one-tenth of it. For outlets with piece-specific rates, the reference is the highest rate whose final word matches the piece type. “Short review” counts as a review and “review essay” as an essay. An unmatched piece skips this check. Outlets without a breakdown use the current `pay_usd_max`.
+
+For either unit, the worker also flags rates greater than three times or below one-third of the median for the same outlet, unit and piece type. The comparison uses converted reports that are unflagged or approved and excludes rejected reports. If a reference figure is missing, that comparison is skipped.
 
 ## Publication and review
 

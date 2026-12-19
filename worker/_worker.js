@@ -254,9 +254,10 @@ async function sendDigest(env, member, alerts) {
 const DISPATCH_LIMIT = 15;
 
 async function dispatch(url, env) {
-  const dry_run = url.searchParams.get('dry_run') === '1';
   const sending_enabled = env.ALERTS_SENDING === 'on' && !!env.RESEND_API_KEY && !!env.SESSION_SECRET;
-  const live = sending_enabled && !dry_run;
+  // Only an authenticated POST with this exact opt-in can write state or deliver.
+  // Duplicate, conflicting and unrecognized parameters all preview.
+  const live = sending_enabled && url.search === '?send=1';
   const now = new Date().toISOString();
   const today = seoulDay(now);
   const feed = await readFeed(env);
@@ -286,7 +287,7 @@ async function dispatch(url, env) {
   const firstSeen = new Map(sightings.map(row => [row.call_id, row.first_seen_at]));
   const key = (member, call, kind) => JSON.stringify([member, call, kind]);
   const done = new Set(previous.map(row => key(row.member_id, row.call_id, row.kind)));
-  const stats = { matched: 0, sent: 0, skipped: 0, remaining: 0, dry_run, sending_enabled };
+  const stats = { matched: 0, sent: 0, skipped: 0, remaining: 0, dry_run: !live, sending_enabled };
   let attempts = 0;
 
   for (const member of members) {
@@ -347,6 +348,13 @@ const USD_RATES = { USD: 1, GBP: 1.33, EUR: 1.15, CAD: 0.72, AUD: 0.66, KRW: 0.0
 const PAY_LIMITS = { piece: 20000, word: 5 };
 const PIECE_TYPES = ['review', 'essay', 'interview', 'other'];
 
+function publishedPieceRate(outlet, pieceType) {
+  if (!outlet.pay_rates?.length) return outlet.pay_usd_max > 0 ? outlet.pay_usd_max : null;
+  // The form uses broad types. "Short review" is a review, "review essay" an essay.
+  const matches = outlet.pay_rates.filter(rate => rate.piece.trim().toLowerCase().split(/\s+/).pop() === pieceType);
+  return Math.max(0, ...matches.map(rate => rate.usd)) || null;
+}
+
 async function submitPayReport(req, env) {
   if (!acceptsPost(req)) return json({ error: 'bad_origin' }, 403);
   const body = await req.json().catch(() => null);
@@ -368,7 +376,7 @@ async function submitPayReport(req, env) {
   if (!env.DB || !env.IP_HASH_SALT || !ip) return unavailable();
   const { outlets } = await readFeed(env);
   if (!Object.hasOwn(outlets, outlet_id)) return badInput();
-  const published = unit === 'piece' && outlets[outlet_id].pay_usd_max > 0 ? outlets[outlet_id].pay_usd_max : null;
+  const published = unit === 'piece' ? publishedPieceRate(outlets[outlet_id], piece_type) : null;
   const ipHash = await hash(JSON.stringify([env.IP_HASH_SALT, ip]));
   const monthStart = new Date(Date.parse(now) - 30 * DAY).toISOString();
   const dayStart = new Date(today * DAY - SEOUL_OFFSET).toISOString();
@@ -378,7 +386,7 @@ async function submitPayReport(req, env) {
     WITH comparable AS (
       SELECT usd, ROW_NUMBER() OVER (ORDER BY usd) AS pos, COUNT(*) OVER () AS n
       FROM pay_reports
-      WHERE outlet_id = ?1 AND unit = ?4 AND usd IS NOT NULL AND status <> 'rejected'
+      WHERE outlet_id = ?1 AND unit = ?4 AND piece_type = ?5 AND usd IS NOT NULL AND status <> 'rejected'
         AND (outlier = 0 OR status = 'approved')
     ), reference AS (
       SELECT AVG(usd) AS median FROM comparable WHERE pos IN ((n+1)/2, (n+2)/2)
