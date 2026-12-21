@@ -38,7 +38,7 @@
       "pay": "$250 (~800 words) or $450 (~1,500 words)",
       "details": "Reviews of place-centred books from small independent presses released within the last three months; no self-published books. Pitch a review or propose a book via the form on the page.",
       "link": "https://www.thecommononline.org/book-reviews/",
-      "last_checked": "2026-11-02",
+      "last_checked": "2026-12-21",
       "pay_usd": 450,
       "pay_piece": "review"
     },
@@ -50,9 +50,9 @@
       "opens": null,
       "deadline": null,
       "pay": "$200 per single-book review; more for review essays",
-      "details": "Nonfiction history only. Pitch at least three months before publication; its December 2026 note says it is taking pitches for books out in March/April 2027 or later. Up to 1,000 words (essays up to 1,500).",
+      "details": "Nonfiction history only. Pitch at least three months before publication; its December 2026 note says it is taking pitches for books published in April 2027 or later. Up to 1,000 words (essays up to 1,500).",
       "link": "https://www.draftingthepast.com/pitch-us/",
-      "last_checked": "2026-12-08",
+      "last_checked": "2026-12-21",
       "pay_usd": 200,
       "pay_piece": "review"
     },
@@ -80,7 +80,7 @@
       "pay": "$50 for standard reviews (700-1,000 words); $75 for short essays (1,500-2,000 words); $100 for longer essays (2,500-3,000 words)",
       "details": "Speculative fiction, cultural studies, and translated lit; the 2 Dec 2026 call lists March 2027 titles and invites series, re-reads, and ARB Guides. Year 7 honoraria; no kill fee; CC BY-NC-ND 4.0; no generative AI at any stage. Pitch via the form after reading the style guide.",
       "link": "https://ancillaryreviewofbooks.org/2026/12/02/cfr-march-2027/",
-      "last_checked": "2026-12-08",
+      "last_checked": "2026-12-21",
       "pay_usd": 100,
       "pay_piece": "essay"
     },
@@ -136,7 +136,7 @@
       "pay": "CAD $100 per review",
       "details": "Reviews of Canadian literature (esp. marginalized and debut authors) via Submittable; a fully thought-out pitch is acceptable instead of a draft. Free category has a monthly cap; a $3 fee category stays open. Submissions received by Dec 25 are considered for the February issue; decisions within 4 months. Pays in CAD by e-transfer, PayPal or cheque only.",
       "link": "https://puritan-magazine.submittable.com/submit",
-      "last_checked": "2026-12-08",
+      "last_checked": "2026-12-21",
       "pay_usd": 72,
       "pay_piece": "review"
     },
@@ -150,7 +150,7 @@
       "pay": "$2,000 for any review it publishes",
       "details": "Essay-length reviews (about 3,000 words, up to 5,000), mainly of nonfiction books: give the book's main argument and best facts, plus your own view. Shorter or more literary reviews are also considered. Submit via the form linked in the 30 Nov 2026 post by Mon 4 Jan 2027. No partly AI-generated submissions.",
       "link": "https://www.worksinprogress.news/p/submit-a-book-review-to-works-in",
-      "last_checked": "2026-12-08",
+      "last_checked": "2026-12-21",
       "pay_usd": 2000,
       "pay_piece": "review"
     },
@@ -164,9 +164,23 @@
       "pay": "Honorarium (amount not stated by outlet)",
       "details": "Second themed issue of 2027 on the figure of the tyrant and the tyrannies they impose; SWANA focus; essays, fiction, poetry, art. Submit via Duosuma. Page also says the general portal is closed Nov 15-Jan 15 (2027 reading period opens Jan 16); dates on the page overlap.",
       "link": "https://themarkaz.org/submissions",
-      "last_checked": "2026-12-14",
+      "last_checked": "2026-12-21",
       "pay_usd": null,
       "pay_piece": "honorarium (amount not stated)"
+    },
+    {
+      "id": "oxford-american-food-spring-2027",
+      "title": "Oxford American: Spring 2027 Food Issue pitches (incl. cultural criticism)",
+      "outlet": "Oxford American",
+      "type": "Themed issue",
+      "opens": null,
+      "deadline": "2027-01-05",
+      "pay": "$500 for short dispatches to $1,500 for reported features, depending on length and complexity",
+      "details": "Pitches for the Spring 2027 Food Issue: narrative-driven stories on how food consumption is changing, surprising cuisine capitals, or the Southern food landscape, through cultural criticism, reported features, or profiles. Pitch by January 5th (year not printed; taken as 2027 from the Spring 2027 issue); page says pitches accepted on a rolling basis; drafts due no later than January 21st. Email pitch. No generative AI.",
+      "link": "https://oxfordamerican.org/submissions",
+      "last_checked": "2026-12-21",
+      "pay_usd": 1500,
+      "pay_piece": "Dispatches"
     }
   ],
   "watch": [
@@ -221,10 +235,15 @@
       "link": "https://themarkaz.org/submissions"
     },
     {
-      "outlet": "Brooklyn Rail / Overland / Publishers Weekly / WSJ",
-      "note": "Not re-checked 2026-12-14: Rail and Overland returned 403 to a plain fetch; PW and WSJ robots.txt disallow all crawling. Left as last verified.",
+      "outlet": "AGNI",
+      "note": "Fall reading period closed Dec 15, 2026; next reading period Jan 15 - May 31, 2027 (checked 2026-12-21).",
+      "link": "https://agnionline.bu.edu/submit/"
+    },
+    {
+      "outlet": "Not re-checked 2026-12-21",
+      "note": "TLS, WSJ and Publishers Weekly: robots.txt disallows all crawling. NPR: robots.txt returned 403. USA Today, SF Chronicle, AJC, St. Louis Post-Dispatch, Overland, Brooklyn Rail: blocked or errored (402/challenge/202/429/403). Lux: HTTP 520. LA Times: books page shows no guidelines. Left as last verified.",
       "link": "https://brooklynrail.org/about/submissions/"
     }
   ],
-  "updated": "2026-12-14"
+  "updated": "2026-12-21"
 }
