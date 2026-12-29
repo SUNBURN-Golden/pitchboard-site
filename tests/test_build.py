@@ -209,10 +209,6 @@ class BuildTest(unittest.TestCase):
         page = self.read(self.outlet_path('The Ex-Puritan (formerly The Puritan)'))
         self.assertIn('Review: CAD 100 (~US$72)', page)
 
-    def test_reported_high_pay_is_qualified_on_homepage(self):
-        cards = self.read('index.html').split('class="pay-strip">', 1)[1].split('</section>', 1)[0]
-        self.assertRegex(cards, r'The Wall Street Journal</b>[^<]*<span[^>]+>NBCC rate-sheet figure from')
-
     def test_newsletter_has_weekly_archive_and_keeps_beehiiv(self):
         text = self.read('newsletter/index.html')
         self.assertIn('Issues go out weekly.', text)
@@ -333,6 +329,167 @@ class RebuildTest(unittest.TestCase):
         return subprocess.run([sys.executable, 'build.py', '--today', day], cwd=self.root,
                               capture_output=True, text=True, **options)
 
+    def use_outlets(self, *records):
+        self.calls = {'updated': '2026-12-29', 'calls': [], 'watch': []}
+        outlets = [{
+            'id': i, 'region': 'US', 'status': 'open', 'last_checked': '2026-12-29',
+            'url': f'https://example.org/{i}', 'pitch_guidelines_url': f'https://example.org/{i}/pitch',
+            'verification': 'outlet_page_fetched', 'bundle_verified': True,
+            'pays_source': 'outlet', 'pays': '$100 per review', 'pay_usd_max': 100,
+            'pay_usd_per_word': None, **record,
+        } for i, record in enumerate(records, 1)]
+        (self.root / 'data/outlets.json').write_text(json.dumps(outlets))
+
+    def paid_cells(self):
+        self.build('2026-12-29', check=True)
+        markup = (self.out / 'paid-criticism/index.html').read_text()
+        rows = re.findall(r'<tr role="row" data-status=.*?</tr>', markup, re.S)
+        return {PageHTML(row).text[0]: row.split('data-label="Pay (as published)">', 1)[1].split('</td>', 1)[0]
+                for row in rows}
+
+    def test_reported_high_pay_is_qualified_on_homepage(self):
+        # Keep a reported figure in the top four regardless of real directory rankings.
+        self.use_outlets(dict(name='Weekly', pays_source='nbcc', nbcc_last_updated='8/15/25'))
+        self.build('2026-12-29', check=True)
+        home = (self.out / 'index.html').read_text()
+        cards = home.split('class="pay-strip">', 1)[1].split('</section>', 1)[0]
+        self.assertRegex(cards, r'Weekly</b>[^<]*<span[^>]+>NBCC rate-sheet figure from 15 Aug 2025')
+
+    def test_paid_criticism_eligibility_and_freshness(self):
+        self.use_outlets(
+            dict(name='Review Journal', last_checked='2026-11-29', pay_status='verified',
+                 pays='$100 per essay and $25 per review; interviews unpaid; $50 for profiles (NBCC sheet)',
+                 pay_rates=[{'piece': 'essay', 'usd': 100}, {'piece': 'review', 'usd': 25},
+                            {'piece': 'interview', 'usd': 0}]),
+            dict(name='By Word', status='pitch-first', pay_usd_max=None,
+                 pay_usd_per_word=0.25, pays='$0.25 per word'),
+            dict(name='Too old', last_checked='2026-11-28'),
+            dict(name='Future', last_checked='2026-12-30'),
+            dict(name='Closed', status='closed'),
+            dict(name='Window ended', last_checked='2026-12-10'),
+            dict(name='Reported', pays_source='nbcc', nbcc_last_updated='8/15/25'),
+            dict(name='Historical', pay_status='historical'),
+            dict(name='Wrong source', pay_status='verified', pays_source='nbcc'),
+            dict(name='Unknown', pay_status='unknown'),
+            dict(name='Unpaid', pays='No pay', pay_usd_max=None),
+            dict(name='Zero', pay_usd_max=0, pay_usd_per_word=0),
+            dict(name='No figure', pay_usd_max=None),
+            dict(name='Excerpt', verification='outlet_page_search_excerpt'),
+            dict(name='Unverified', bundle_verified=False),
+            dict(name='No guidelines', pitch_guidelines_url=None),
+        )
+        # public_records changes the open status after this reading window closes.
+        self.calls['calls'] = [dict(id='past', type='Reading window', outlet='Window ended',
+                                    title='Past window', opens='2026-12-01', deadline='2026-12-15',
+                                    details='Send a review.')]
+        self.build('2026-12-29', check=True)
+        markup = (self.out / 'paid-criticism/index.html').read_text()
+        tables = re.findall(r'<table .*?</table>', markup, re.S)
+        self.assertEqual(len(tables), 2)
+        self.assertNotIn('$50 for profiles', tables[0])
+        self.assertNotIn('Interview: $0', tables[0])
+        self.assertNotIn('data-paymax', markup)
+        for i, (status, name, slug, checked, pay) in enumerate([
+            ('open', 'Review Journal', 'review-journal', '2026-11-29',
+             '$100 per essay and $25 per review; interviews unpaid'),
+            ('pitch-first', 'By Word', 'by-word', '2026-12-29', '$0.25 per word'),
+        ], 1):
+            with self.subTest(status=status):
+                table = PageHTML(tables[i - 1])
+                rows = [row for row in table.attributes('tr') if 'data-status' in row]
+                self.assertEqual([row['data-status'] for row in rows], [status])
+                self.assertEqual(rows[0]['data-paystatus'], 'verified')
+                self.assertIn(name, table.text)
+                self.assertIn(pay, table.text)
+                self.assertIn({'datetime': checked}, table.attributes('time'))
+                links = [a['href'] for a in table.attributes('a')]
+                self.assertIn(f'/outlets/{slug}/', links)
+                self.assertIn(f'https://example.org/{i}/pitch', links)
+
+    def test_paid_criticism_follows_rate_changes_and_reopenings(self):
+        self.use_outlets(
+            dict(name='Monthly', pays='$100 per essay; NBCC lists $40 for reviews'),
+            dict(name='Quarterly', status='closed'),
+        )
+        self.assertEqual(self.paid_cells(), {'Monthly': '$100 per essay'})
+
+        terms = 'CAD $125–$350 for essays & reviews depending on length; CAD $80 minimum for interviews'
+        self.use_outlets(
+            dict(name='Monthly', pays='$125 per essay; paid on acceptance; NBCC lists $40 for reviews',
+                 pay_usd_max=125, pay_rates=[{'piece': 'essay', 'usd': 125}]),
+            dict(name='Quarterly', status='open', pays=terms, pay_usd_max=252),
+        )
+        self.assertEqual(self.paid_cells(), {
+            'Monthly': '$125 per essay; paid on acceptance',
+            'Quarterly': escape(terms),
+        })
+
+    def test_paid_criticism_removes_only_nbcc_segments(self):
+        self.use_outlets(
+            dict(name='By Word', pay_usd_max=None, pay_usd_per_word=0.125,
+                 pays='nBcC lists $25; $0.125 per word; $60 per essay (nbcc); print only'),
+        )
+        self.assertEqual(self.paid_cells(), {'By Word': '$0.125 per word; print only'})
+
+    def test_paid_criticism_links_to_source_or_guidelines_without_current_terms(self):
+        source = 'https://example.org/rates?type=review&year=2026'
+        self.use_outlets(
+            dict(name='Inline', pays='$100 per essay (NBCC sheet)', source_url=source),
+            dict(name='Sheet', pays='NBCC lists $100; $25 per review per nbcc'),
+            dict(name='Old', pays='Historical rate of $100 per essay'),
+        )
+        cells = self.paid_cells()
+        for name, url in [('Inline', source), ('Sheet', 'https://example.org/2/pitch'),
+                          ('Old', 'https://example.org/3/pitch')]:
+            with self.subTest(name=name):
+                cell = PageHTML(cells[name])
+                self.assertEqual(cell.text, ['Check pay at the outlet'])
+                self.assertEqual([a['href'] for a in cell.attributes('a')], [url])
+
+    def test_paid_criticism_omits_nbcc_word_counts(self):
+        self.use_outlets(
+            dict(name='Prose', word_count='750-900 words', word_count_source='nbcc'),
+            dict(name='Features', word_count='1,500 words', word_count_source='outlet'),
+        )
+        self.build('2026-12-29', check=True)
+        markup = (self.out / 'paid-criticism/index.html').read_text()
+        self.assertNotIn('750-900', markup)
+        self.assertIn('1,500 words', markup)
+        self.assertIn('750-900 words', (self.out / 'outlets/index.html').read_text())
+
+    def test_paid_criticism_canonical_links_and_friday_signup(self):
+        self.use_outlets(dict(name='Review Journal'))
+        self.build('2026-12-29', check=True)
+        markup = (self.out / 'paid-criticism/index.html').read_text()
+        page = PageHTML(markup)
+        title = 'Where to Pitch Book Reviews and Cultural Criticism for Pay'
+        self.assertIn(f'<h1>{title}</h1>', markup)
+        self.assertEqual(page.text[0], title + ' · The Pitchboard')
+        url = 'https://pitchboard.soulbound.co.kr/paid-criticism/'
+        self.assertEqual([a['href'] for a in page.attributes('link') if a.get('rel') == 'canonical'], [url])
+        self.assertEqual((self.out / 'sitemap.xml').read_text().count(f'<loc>{url}</loc>'), 1)
+        for source in ('index.html', 'outlets/index.html'):
+            self.assertRegex((self.out / source).read_text(), r'href="/paid-criticism/">[^<]*book reviews')
+        forms = page.attributes('form')
+        self.assertEqual(len(forms), 1)
+        self.assertEqual(forms[0]['method'], 'post')
+        self.assertEqual(forms[0]['action'], 'https://pitchboard.beehiiv.com/create')
+        self.assertEqual(forms[0]['data-beehiiv-form-id'], '6644fe0d-dba8-4266-a8c5-25a8155c3783')
+        self.assertEqual([a.get('name') for a in page.attributes('input') if a.get('type') == 'email'], ['email'])
+        self.assertIn('Every Friday', page.text)
+        self.assertNotIn('Thursday', markup)
+
+    def test_paid_criticism_empty_state(self):
+        self.use_outlets(dict(name='Old Review'))
+        self.build('2028-06-01', check=True)
+        markup = (self.out / 'paid-criticism/index.html').read_text()
+        self.assertNotIn('<table', markup)
+        self.assertNotIn('Old Review', markup)
+        self.assertIn('past 30 days', markup)
+        self.assertIn('href="/outlets/">Browse the full directory', markup)
+        self.assertEqual(len(PageHTML(markup).attributes('form')), 1)
+        self.assertEqual(check_html(markup), [])
+
     def test_invalid_calendar_dates_are_never_rolling(self):
         self.assertIsNone(iso_date(None))
         for value in ('2026-11-31', '20260203', '2026-W51-1', '2026-1-1', '', 0, False):
@@ -379,7 +536,11 @@ class RebuildTest(unittest.TestCase):
         self.assertEqual(agni['status'], 'periodic-calls')
         self.assertNotIn('currently open', agni['notes'])
         self.assertIn('UID:threepenny-2027@', calendar)  # future windows stay on the calendar
-        self.assertEqual((self.out / 'index.html').read_text().count('class="call due-card"'), 3)
+        due = sorted((c['deadline'], c['id']) for c in self.calls['calls']
+                     if call_phase(c, dt.date(2026, 12, 20)) == 'open')
+        home = (self.out / 'index.html').read_text()
+        self.assertEqual(home.count('class="call due-card"'), min(len(due), 4))
+        self.assertEqual(re.findall(r'href="/calls/#([^"]+)"', home), [identifier for _, identifier in due[:4]])
 
     def test_inclusive_deadline_and_rebuild_remove_stale_artifacts(self):
         self.build('2026-12-25', check=True)
