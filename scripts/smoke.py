@@ -50,7 +50,7 @@ def check_pages(output, outlets):
         if page.noindex != (route in NOINDEX):
             raise ValueError(f'{name}: incorrect noindex setting')
         pages[route] = page
-    required = NOINDEX | {'/', '/outlets/', '/calls/'}
+    required = NOINDEX | {'/', '/outlets/', '/paid-criticism/', '/calls/'}
     required.update(f"/outlets/{slug(row['name'])}/" for row in outlets)
     if required - pages.keys():
         raise ValueError(f'Missing HTML pages: {sorted(required - pages.keys())}')

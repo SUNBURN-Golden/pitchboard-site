@@ -130,7 +130,17 @@ class SmokeTest(unittest.TestCase):
             stats = smoke_test(self.output, DAY)
         self.assertEqual(stats['sitemap_urls'], stats['html_pages'] - 3)
         self.assertEqual(stats['outlets'], len(json.loads((self.output / 'outlets.json').read_text())))
-        self.assertEqual(stats['calendar_events'], 4)
+        calls = json.loads((ROOT / 'data/calls.json').read_text())['calls']
+        expected = [c for c in calls if c['deadline'] and c['deadline'] >= DAY.isoformat()
+                    and c.get('status') not in ('closed', 'expired')]
+        self.assertEqual(stats['calendar_events'], len(expected))
+
+    def test_paid_criticism_page_is_required(self):
+        page = self.output / 'paid-criticism/index.html'
+        saved = page.rename(self.output.parent / 'omitted.html')
+        self.addCleanup(saved.rename, page)
+        with self.assertRaisesRegex(ValueError, 'Missing HTML pages: .*/paid-criticism/'):
+            smoke_test(self.output, DAY)
 
     def test_corruption_is_detected_offline(self):
         cases = [

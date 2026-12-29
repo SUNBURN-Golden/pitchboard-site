@@ -49,6 +49,7 @@ def subscribe_box(h='Get the weekly Open Calls email',note=True,keep_loader=Fals
 <p class="pb-sub-msg sm" role="status" aria-live="polite" hidden></p>
 </form>{loader}{n}</section>'''
 STALE_DAYS=90
+PAID_CHECK_DAYS=30
 esc=lambda s: html.escape(str(s),quote=True) if s is not None else ''
 def load_json(name):
     return json.loads((ROOT / 'data' / name).read_text(encoding='utf-8'))
@@ -89,7 +90,7 @@ def checked(r):
     return s+'</span>'
 def short(s,n=70):
     if not s: return '<span class="muted">not recorded</span>'
-    return esc(s if len(s)<=n else s[:n].rsplit(' ',1)[0]+'…')
+    return esc(s if n is None or len(s)<=n else s[:n].rsplit(' ',1)[0]+'…')
 def pay_status(r):
     return classify_pay(r, TODAY)
 
@@ -193,21 +194,47 @@ def directory_pay(r):
     if status: labels.append(status)
     return short(r.get('pays'))+''.join(f'<div class="muted sm">{label}</div>' for label in labels)
 
-def row(r):
+def paid_terms(r):
+    terms = r['pays']
+    if 'nbcc' in terms.lower():
+        terms = '; '.join(part for part in terms.split('; ')
+                          if part.strip() and 'nbcc' not in part.lower())
+    elif re.search(r'\bhistorical\b', terms, re.I):
+        terms = ''
+    if terms:
+        return esc(terms)
+    url = r.get('source_url') or r['pitch_guidelines_url']
+    return f'<a href="{esc(url)}" rel="noopener">Check pay at the outlet</a>'
+
+def row(r, *, detailed=False):
     status=pay_status(r)
     maximum=current_pay_usd(r)
     has_pay=status in CURRENT_PAY and (maximum is not None or r.get('pay_usd_per_word') is not None)
     f=r['name'] in featured
-    hay=' '.join(str(r.get(k) or '') for k in ('name','pays','word_count','notes','region','status')).lower()
     star=' <span class="label sm">Featured · Sponsored</span>' if f else ''
-    return (f'<tr role="row" data-status="{esc(r["status"])}" data-region="{esc(r["region"])}" data-pay="{int(has_pay)}" data-paystatus="{status}" data-paymax="{maximum if maximum is not None else ""}" data-checked="{esc(r["last_checked"])}" data-featured="{"1" if f else "0"}" data-text="{esc(hay)}">'
-     f'<td role="cell" data-label="Outlet" class="n"><a href="/outlets/{r["slug"]}/">{esc(r["name"])}</a>{star}<div class="muted sm">{esc(r["region"])}</div></td>'
-     f'<td role="cell" data-label="Status">{badge(r)}</td><td role="cell" data-label="Pay (as published)">{directory_pay(r)}</td><td role="cell" data-label="Word count">{short(r.get("word_count"),40)}</td><td role="cell" data-label="Last checked" class="chk">{checked(r)}</td></tr>')
+    search = sort_pay = ''
+    guidelines = ''
+    word_count = r.get('word_count')
+    if detailed:
+        guidelines = (f'<div class="sm"><a href="{esc(r["pitch_guidelines_url"])}" rel="noopener" '
+                      f'aria-label="Pitch guidelines for {esc(r["name"])}">Pitch guidelines</a></div>')
+        pay = paid_terms(r)
+        if r.get('word_count_source') == 'nbcc' or 'NBCC' in (word_count or '').upper():
+            word_count = None
+    else:
+        hay=' '.join(str(r.get(k) or '') for k in ('name','pays','word_count','notes','region','status')).lower()
+        search = f' data-text="{esc(hay)}"'
+        sort_pay = f' data-paymax="{maximum if maximum is not None else ""}"'
+        pay = directory_pay(r)
+    length = short(word_count, None if detailed else 40)
+    return (f'<tr role="row" data-status="{esc(r["status"])}" data-region="{esc(r["region"])}" data-pay="{int(has_pay)}" data-paystatus="{status}"{sort_pay} data-checked="{esc(r["last_checked"])}" data-featured="{"1" if f else "0"}"{search}>'
+     f'<td role="cell" data-label="Outlet" class="n"><a href="/outlets/{r["slug"]}/">{esc(r["name"])}</a>{star}<div class="muted sm">{esc(r["region"])}</div>{guidelines}</td>'
+     f'<td role="cell" data-label="Status">{badge(r)}</td><td role="cell" data-label="Pay (as published)">{pay}</td><td role="cell" data-label="Word count">{length}</td><td role="cell" data-label="Last checked" class="chk">{checked(r)}</td></tr>')
 HEAD='<thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Outlet</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Pay (as published)</th><th role="columnheader" scope="col">Word count</th><th role="columnheader" scope="col">Last checked</th></tr></thead>'
-def table(rs,id_=''):
+def table(rs,id_='', *, detailed=False):
     rs=sorted(rs,key=lambda r:(r['name'] not in featured,r['name'].lower()))
     idattr=(' id="%s"'%id_) if id_ else ''
-    return f'<div class="tablewrap"><table role="table" class="outlets"{idattr}>{HEAD}<tbody role="rowgroup">{"".join(row(r) for r in rs)}</tbody></table></div>'
+    return f'<div class="tablewrap"><table role="table" class="outlets"{idattr}>{HEAD}<tbody role="rowgroup">{"".join(row(r, detailed=detailed) for r in rs)}</tbody></table></div>'
 cnt=lambda s:sum(1 for r in outlets if r['status']==s)
 def call_deadline(c):
     return iso_date(c.get('deadline'))
@@ -357,7 +384,7 @@ if not duecards: duecards='<p class="muted">No upcoming deadlines on the board r
 home=f'''<section class="hero home-hero"><h1>Where to pitch, and what it pays.</h1>
 <p class="lead muted">Pay, pitch status and deadlines for {len(outlets)} outlets that publish criticism — each entry shows when it was last checked.</p>
 <form class="home-search" action="/outlets/" method="get" role="search"><label class="sr" for="home-q">Search outlets</label><input id="home-q" name="q" type="search" placeholder="Search by name, pay, or region"><button type="submit">Search</button></form>
-<nav class="status-chips" aria-label="Browse the directory"><a class="status-chip" href="/outlets/?status=open">Open now</a><a class="status-chip" href="/outlets/?sort=pay">Highest pay</a></nav></section>
+<nav class="status-chips" aria-label="Browse the directory"><a class="status-chip" href="/outlets/?status=open">Open now</a><a class="status-chip" href="/outlets/?sort=pay">Highest pay</a><a class="status-chip" href="/paid-criticism/">Paid book reviews &amp; criticism</a></nav></section>
 <section><h2>Highest pay</h2><p class="muted sm">Top of each outlet's stated pay range, in US dollars at approximate October 2026 exchange rates. <a class="tap-target" href="/outlets/?sort=pay">Sort the whole directory by pay</a>.</p>{paycards}</section>
 <section class="home-lay"><aside class="home-side"><div class="sticky">{subscribe_box('<span class="kicker">Every Thursday</span>Open Calls')}</div></aside>
 <div class="home-main"><h2 id="open-now">Open or pitch-first now</h2><p class="muted">Most recently checked first. Status is what the source noted on each entry said on the check date. <a href="/methodology/">What the statuses mean</a>.</p>{ratetbl}{sponsor_slot()}<p><a href="/outlets/?status=open">See all {cnt('open')} open outlets</a> · <a href="/outlets/">Full directory ({len(outlets)})</a></p></div></section>
@@ -367,6 +394,7 @@ page('/',SITE,home)
 regions=sorted({r['region'] for r in outlets})
 opts=lambda vals,al:''.join(f'<option value="{esc(v)}">{esc(l)}</option>' for v,l in vals)
 dirbody=f'''<h1>Directory</h1><p class="muted">{len(outlets)} outlets. Type to search names, pay and notes. Every row shows when it was last checked.</p>
+<p>Browse <a href="/paid-criticism/">outlets that pay for book reviews and cultural criticism</a> by submission method.</p>
 <form id="directory-filters" class="filters" action="/outlets/" method="get"><label>Search <input id="f-q" name="q" type="search" placeholder="e.g. translation, $200, UK"></label>
 <label>Status <select id="f-status" name="status"><option value="">Any</option><option value="open">Open</option><option value="pitch-first">Pitch first</option><option value="closed">Closed</option><option value="periodic-calls">Calls only</option><option value="no-public-guidelines">No public guidelines</option></select></label>
 <label>Region <select id="f-region" name="region"><option value="">Any</option>{"".join(f'<option>{esc(g)}</option>' for g in regions)}</select></label>
@@ -375,6 +403,41 @@ dirbody=f'''<h1>Directory</h1><p class="muted">{len(outlets)} outlets. Type to s
 <p class="muted">Pay sorting uses only current figures from outlet pages or recent rate sheets. We convert the top of each per-piece range to US dollars at approximate October 2026 rates. Outlets without a converted amount sort last.</p>
 {table(outlets,'dir-table')}<noscript><p>Filtering needs JavaScript; the full table above works without it.</p></noscript>'''
 page('/outlets/','Directory',dirbody,desc="Search and filter outlets that pay for book reviews and cultural criticism, by status, pay and word count.")
+# ---------- Paid criticism ----------
+paid_methods = {
+    'open': 'These outlets were accepting work when we checked. Read the guidelines to see whether to send a pitch or a finished draft.',
+    'pitch-first': 'Send the editor a pitch before you write the full piece.',
+}
+paid_outlets = [
+    r for r in outlets
+    if r['status'] in paid_methods
+    and pay_status(r) == 'verified' and r.get('pays_source') == 'outlet'
+    and ((r.get('pay_usd_max') or 0) > 0 or (r.get('pay_usd_per_word') or 0) > 0)
+    and r['verification'] == 'outlet_page_fetched' and r.get('bundle_verified') is True
+    and r.get('pitch_guidelines_url') and 0 <= age(r) <= PAID_CHECK_DAYS
+]
+paid_title = 'Where to Pitch Book Reviews and Cultural Criticism for Pay'
+paid_body = f'<h1>{paid_title}</h1>'
+if paid_outlets:
+    jumps, sections = [], []
+    for status, description in paid_methods.items():
+        rows = [r for r in paid_outlets if r['status'] == status]
+        if not rows:
+            continue
+        label = STATUS[status][0]
+        jumps.append(f'<a class="status-chip" href="#{status}">{label} ({len(rows)})</a>')
+        sections.append(f'''<section aria-labelledby="{status}"><h2 id="{status}">{label}</h2>
+<p class="muted">{description}</p>{table(rows, detailed=True)}</section>''')
+    paid_body += f'''<p class="muted">We checked each outlet’s rates and pitch guidelines on its own site within the past {PAID_CHECK_DAYS} days. Rates may cover categories that are currently closed. Check the guidelines before pitching.</p>
+<p class="muted sm">We read unmarked dollar amounts as CAD for Canadian outlets and AUD for Australian outlets.</p>
+<nav class="status-chips" aria-label="On this page">{''.join(jumps)}<a class="status-chip" href="#pb-sub-email">Friday newsletter</a></nav>
+{''.join(sections)}'''
+else:
+    paid_body += f'''<p class="notice">We have no open or pitch-first listings with rates and guidelines verified in the past {PAID_CHECK_DAYS} days.
+<a href="/outlets/">Browse the full directory</a> or <a href="/calls/">check upcoming calls and deadlines</a>.</p>'''
+paid_body += subscribe_box('<span class="kicker">Every Friday</span>Get new calls and deadlines for critics')
+page('/paid-criticism/', paid_title, paid_body, active='/outlets/', layout='paid-criticism',
+     desc="Compare published rates, piece types and pitch guidelines for book reviews and cultural criticism. See which outlets ask for a pitch first.")
 # ---------- Outlet pages ----------
 nav_outlets=sorted(outlets,key=lambda r:(r['name'] not in featured,r['name'].lower()))
 next_outlet={r['slug']:nav_outlets[(i+1)%len(nav_outlets)] for i,r in enumerate(nav_outlets)}
